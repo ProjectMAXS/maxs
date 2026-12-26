@@ -19,6 +19,7 @@ package org.projectmaxs.shared.module;
 
 import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.Message;
+import org.projectmaxs.shared.global.util.ServiceUtil;
 import org.projectmaxs.shared.mainmodule.MainModuleConstants;
 
 import android.content.Context;
@@ -31,7 +32,7 @@ public class MainUtil {
 		replyIntent.setClassName(GlobalConstants.MAIN_PACKAGE,
 				MainModuleConstants.MAIN_MODULE_SERVICE);
 		replyIntent.putExtra(GlobalConstants.EXTRA_MESSAGE, message);
-		context.startService(replyIntent);
+		ServiceUtil.startMainService(context, replyIntent);
 	}
 
 }

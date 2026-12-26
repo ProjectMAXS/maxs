@@ -21,15 +21,12 @@ import java.util.ArrayList;
 
 import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.StatusInformation;
-import org.projectmaxs.shared.global.util.Log;
+import org.projectmaxs.shared.global.util.ServiceUtil;
 
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 
 public class MAXSStatusUtil {
-
-	private static final Log LOG = Log.getLog();
 
 	public static void maybeUpdateStatus(Context context, StatusInformation statusInformation) {
 		ArrayList<StatusInformation> statusInformations = new ArrayList<>(1);
@@ -46,9 +43,6 @@ public class MAXSStatusUtil {
 				MainModuleConstants.MAIN_MODULE_SERVICE);
 		replyIntent.setAction(GlobalConstants.ACTION_UPDATE_STATUS);
 		replyIntent.putParcelableArrayListExtra(GlobalConstants.EXTRA_CONTENT, statusInformations);
-		ComponentName componentName = context.startService(replyIntent);
-		if (componentName == null) {
-			LOG.w("Could not find component to update status");
-		}
+		ServiceUtil.startMainService(context, replyIntent);
 	}
 }

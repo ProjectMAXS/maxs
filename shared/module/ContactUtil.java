@@ -25,6 +25,7 @@ import java.util.Map;
 import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.messagecontent.Contact;
 import org.projectmaxs.shared.global.messagecontent.ContactNumber;
+import org.projectmaxs.shared.global.util.Log;
 import org.projectmaxs.shared.global.util.PackageManagerUtil;
 
 import android.annotation.SuppressLint;
@@ -41,6 +42,8 @@ import android.provider.ContactsContract.Data;
 import android.provider.ContactsContract.PhoneLookup;
 
 public class ContactUtil {
+
+	private static final Log LOG = Log.getLog();
 
 	public static final String CONTACTS_MODULE_PACKAGE = GlobalConstants.MODULE_PACKAGE
 			+ ".contactsread";
@@ -129,17 +132,31 @@ public class ContactUtil {
 	 * Lookup exactly one contact for a given number.
 	 * 
 	 * @param number
-	 * @return the contact, or null if none was found or the contactsread module is not installed.
+	 * @return the contact, or null if none was found, the contactsread module is not installed or if
+	 *         the user did not grant the permission to read the contacts.
 	 */
 	public Contact contactByNumber(String number) {
 		if (!contactsReadModuleInstalled()) return null;
 
+		try {
+			return contactByNumberInternal(number);
+		} catch (SecurityException e) {
+			// The name of the contact is just additional information when notifying about calls and
+			// messages. Its absence must not prevent the notification.
+			LOG.w("contactByNumber: Missing the permission to read the contacts", e);
+			return null;
+		}
+	}
+
+	private Contact contactByNumberInternal(String number) {
 		number = ContactNumber.cleanNumber(number);
 		if (!ContactNumber.isNumber(number)) return null;
 
 		Uri uri = Uri.withAppendedPath(MAXS_PHONE_LOOKUP_CONTENT_FILTER_URI, Uri.encode(number));
 		final String[] projection = new String[] { PhoneLookup.LOOKUP_KEY, DISPLAY_NAME };
 		Cursor c = mContentResolver.query(uri, projection, null, null, null);
+
+		if (c == null) return null;
 
 		Contact contact = null;
 		if (c.moveToFirst()) {

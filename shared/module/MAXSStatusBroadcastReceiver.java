@@ -23,6 +23,7 @@ import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.StatusInformation;
 import org.projectmaxs.shared.global.jul.JULHandler;
 import org.projectmaxs.shared.global.util.Log;
+import org.projectmaxs.shared.global.util.ServiceUtil;
 import org.projectmaxs.shared.mainmodule.MainModuleConstants;
 
 import android.content.BroadcastReceiver;
@@ -53,7 +54,7 @@ public abstract class MAXSStatusBroadcastReceiver extends BroadcastReceiver {
 			replyIntent.putExtra(GlobalConstants.EXTRA_CONTENT, info);
 			replyIntent.setClassName(GlobalConstants.MAIN_PACKAGE,
 					MainModuleConstants.MAIN_MODULE_SERVICE);
-			context.startService(replyIntent);
+			ServiceUtil.startMainService(context, replyIntent);
 		}
 	}
 

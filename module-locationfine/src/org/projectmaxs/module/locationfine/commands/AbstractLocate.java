@@ -40,15 +40,23 @@ public abstract class AbstractLocate extends SubCommand {
 	}
 
 	static void startLocationServiceNotSticky(Context context, Command command) {
+		checkPermission(context);
 		locationService(LocationService.START_SERVICE_NOT_STICKY, context, command);
 	}
 
 	static void startLocationService(Context context, Command command) {
+		checkPermission(context);
 		locationService(LocationService.START_SERVICE, context, command);
 	}
 
 	static void stopLocationService(Context context, Command command) {
 		locationService(LocationService.STOP_SERVICE, context, command);
+	}
+
+	private static void checkPermission(Context context) {
+		if (!LocationService.hasPermission(context)) {
+			throw new IllegalStateException(LocationService.MISSING_PERMISSION_MESSAGE);
+		}
 	}
 
 	static private void locationService(String action, Context context, Command command) {

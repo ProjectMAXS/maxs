@@ -32,11 +32,13 @@ import org.projectmaxs.shared.module.ILocationFineModuleLocationService;
 import org.projectmaxs.shared.module.MainUtil;
 import org.projectmaxs.shared.module.SharedLocationUtil;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -59,6 +61,9 @@ public class LocationService extends Service {
 	 * Currently 2 minutes
 	 */
 	private static final int UPDATE_INTERVAL = 1000 * 60 * 2;
+
+	public static final String MISSING_PERMISSION_MESSAGE = "MAXS Module LocationFine is not allowed to access the location."
+			+ " Please grant the permission on the device: Open MAXS Main, select 'Modules' and then this module.";
 
 	private static final Log LOG = Log.getLog();
 
@@ -149,9 +154,11 @@ public class LocationService extends Service {
 		mAllProviders = mLocationManager.getAllProviders();
 	}
 
-	// TODO module-locationfine uses a 'dangerous' permission, which requires as of Android 6.0 (23)
-	// or higher a the user's grant on runtime (additional to the permission on install time).
-	// Implement this.
+	public static boolean hasPermission(Context context) {
+		return context.checkCallingOrSelfPermission(
+				Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+	}
+
 	@SuppressLint("MissingPermission")
 	@Override
 	public int onStartCommand(Intent intent, int flags, int startId) {
@@ -164,6 +171,14 @@ public class LocationService extends Service {
 
 		final String action = intent.getAction();
 		LOG.d("onStartCommand: action=" + action + ", flags=" + flags + ", startId=" + startId);
+
+		if (!STOP_SERVICE.equals(action) && !hasPermission(this)) {
+			// The commands already check this, but the user may have revoked the permission before
+			// Android restarted this sticky service.
+			send(new Message(MISSING_PERMISSION_MESSAGE));
+			stopSelfResult(startId);
+			return START_NOT_STICKY;
+		}
 
 		boolean startSticky = false;
 		switch (action) {
@@ -199,12 +214,6 @@ public class LocationService extends Service {
 			throw new IllegalStateException("Unknown action: " + action);
 		}
 
-		if (Build.VERSION.SDK_INT >= 31) {
-			// Starting apps targeting API level 31 or higher are
-			// not allowed to start a sticky foreground service
-			// from background.
-			startSticky = false;
-		}
 		return startSticky ? START_STICKY : START_NOT_STICKY;
 	}
 
