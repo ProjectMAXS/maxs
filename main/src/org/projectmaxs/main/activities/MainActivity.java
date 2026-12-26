@@ -140,7 +140,10 @@ public class MainActivity extends Activity {
 			serviceNotRunning();
 		}
 
-		if (mSettings.connectOnMainScreen() && MAXSService.isRunning()) {
+		// Only if MAXS is opened, but not if this activity is re-created, e.g., because the device was
+		// rotated. Otherwise MAXS would start again after the user stopped it.
+		if (savedInstanceState == null && mSettings.connectOnMainScreen()
+				&& !MAXSService.isRunning()) {
 			LOG.d("connectOnMainScreen enabled and service not running, calling startService");
 			Intent intent = new Intent(this, MAXSService.class);
 			intent.setAction(Constants.ACTION_START_SERVICE);
