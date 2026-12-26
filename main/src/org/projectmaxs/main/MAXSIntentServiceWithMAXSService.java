@@ -95,15 +95,8 @@ public abstract class MAXSIntentServiceWithMAXSService extends Service {
 				}
 			}
 
-			// start stikcy because there are now intents in the queue to handle
-			int res = START_STICKY;
-			if (Build.VERSION.SDK_INT >= 31) {
-				// Starting apps targeting API level 31 or higher are
-				// not allowed to start a sticky foreground service
-				// from background.
-				res = START_NOT_STICKY;
-			}
-			return res;
+			// start sticky because there are now intents in the queue to handle
+			return START_STICKY;
 		} else {
 			onHandleIntent(mMAXSService, intent);
 			stopSelf(startId);

@@ -17,21 +17,24 @@
 
 package org.projectmaxs.shared.transport;
 
-import java.lang.Thread.UncaughtExceptionHandler;
 
 import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.jul.JULHandler;
 import org.projectmaxs.shared.global.util.Log;
+import org.projectmaxs.shared.global.util.RTool;
+import org.projectmaxs.shared.global.util.ServiceUtil;
 import org.projectmaxs.shared.maintransport.TransportConstants;
 
+import android.annotation.TargetApi;
 import android.app.Notification;
-import android.app.NotificationManager;
 import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Handler;
@@ -47,6 +50,10 @@ public abstract class MAXSTransportService extends Service {
 
 	private static final String NOTIFICATION_CHANNEL_ID = "maxs-transport";
 
+	private static final int NOTIFICATION_ID = 1;
+
+	private static final String SHARED_PREFERENCES_NAME = "MAXSTransportService";
+
 	private static final Log LOG = Log.getLog();
 
 	private static final String IS_RUNNING_KEY = "isRunning";
@@ -61,15 +68,21 @@ public abstract class MAXSTransportService extends Service {
 	 */
 	private static SharedPreferences sSharedPreferences;
 
+	/**
+	 * Guards sForegroundService, sStatus and everything that posts or removes the notification.
+	 */
+	private static final Object NOTIFICATION_LOCK = new Object();
+
+	/**
+	 * The service instance which is currently a foreground service, or <code>null</code>.
+	 */
+	private static MAXSTransportService sForegroundService;
+
+	private static String sStatus = "";
+
 	private volatile Looper mServiceLooper;
 	private volatile ServiceHandler mServiceHandler;
 	private final String mName;
-
-	/**
-	 * The actual class of this service. Required to issue START/STOP actions to it in case its
-	 * state went out of sync.
-	 */
-	private final Class<?> mServiceClass;
 
 	private final class ServiceHandler extends Handler {
 		public ServiceHandler(Looper looper) {
@@ -79,49 +92,72 @@ public abstract class MAXSTransportService extends Service {
 		@Override
 		public void handleMessage(Message msg) {
 			onHandleIntent((Intent) msg.obj);
+			// Do not use stopSelf() here, as this would lose a start request which was not yet
+			// delivered. With the start ID, Android only stops the service if this was the last intent.
+			if (!isRunning()) stopSelfResult(msg.arg1);
 		}
 	}
 
-	public MAXSTransportService(String name, Class<?> serviceClass) {
+	public MAXSTransportService(String name) {
 		super();
 		mName = name;
-		mServiceClass = serviceClass;
+	}
+
+	/**
+	 * Create the notification channel for the notification of the foreground service.
+	 * <p>
+	 * Activities of the transport should also call this: Android 13 and higher do not show the
+	 * notifications of an app until the user allowed it. Since MAXS targets a lower version, it can
+	 * not ask for this permission. Instead Android asks the user on its own, but only if one of the
+	 * app's activities is shown and if the app has already created a notification channel.
+	 * </p>
+	 */
+	public static void createNotificationChannel(Context context) {
+		if (Build.VERSION.SDK_INT < 26) return;
+
+		String name = RTool.getString(context, "transport_notification_channel");
+		String description = RTool.getString(context, "transport_notification_channel_desc");
+		// The system does not accept anything lower for the notification of a foreground service.
+		int importance = NotificationManager.IMPORTANCE_LOW;
+
+		NotificationChannel channel = new NotificationChannel(NOTIFICATION_CHANNEL_ID, name, importance);
+		channel.setDescription(description);
+		channel.setShowBadge(false);
+
+		NotificationManager notificationManager = context.getSystemService(NotificationManager.class);
+		notificationManager.createNotificationChannel(channel);
 	}
 
 	@Override
 	public void onCreate() {
 		super.onCreate();
 
-		if (Build.VERSION.SDK_INT >= 26) {
-			String name = "MAXS";
-			String description = "MAXS Transport Service";
-			int importance = NotificationManager.IMPORTANCE_MIN;
+		createNotificationChannel(this);
 
-			NotificationChannel channel = new NotificationChannel(NOTIFICATION_CHANNEL_ID, name, importance);
-			channel.setDescription(description);
-
-			NotificationManager notificationManager = getSystemService(NotificationManager.class);
-			notificationManager.createNotificationChannel(channel);
-		}
-
-		final String threadName = "MAXSTransportService[" + mName + "]";
-		HandlerThread thread = new HandlerThread(threadName);
-		thread.setUncaughtExceptionHandler(new UncaughtExceptionHandler() {
-			@Override
-			public void uncaughtException(Thread thread, Throwable ex) {
-				LOG.e(threadName + " thread: uncaught Exception!", ex);
-			}
-		});
+		// Do not set an UncaughtExceptionHandler which swallows the exception here: This would leave
+		// a running service without a thread that processes its intents. Letting the process crash
+		// instead allows Android to restart this sticky service.
+		HandlerThread thread = new HandlerThread("MAXSTransportService[" + mName + "]");
 		thread.start();
 
 		mServiceLooper = thread.getLooper();
 		mServiceHandler = new ServiceHandler(mServiceLooper);
-		sSharedPreferences = getSharedPreferences("MAXSTransportService", Context.MODE_PRIVATE);
+		sSharedPreferences = getServiceStatePreferences(this);
 	}
 
 	@Override
 	public void onDestroy() {
 		super.onDestroy();
+		// If the service is destroyed without a previous STOP_SERVICE, then the persistent state is
+		// still 'running', and the next service instance has to recover it.
+		sIsRunning = false;
+		synchronized (NOTIFICATION_LOCK) {
+			if (sForegroundService == this) {
+				sForegroundService = null;
+				((NotificationManager) getSystemService(NOTIFICATION_SERVICE))
+						.cancel(NOTIFICATION_ID);
+			}
+		}
 		mServiceLooper.quit();
 	}
 
@@ -130,83 +166,144 @@ public abstract class MAXSTransportService extends Service {
 		return null;
 	}
 
-	public void performInServiceHandler(Intent intent) {
+	public void performInServiceHandler(Intent intent, int startId) {
 		Message msg = mServiceHandler.obtainMessage();
 		msg.obj = intent;
+		msg.arg1 = startId;
 		msg.what = intent.getAction().hashCode();
 		mServiceHandler.sendMessage(msg);
 	}
 
 	@Override
 	public int onStartCommand(Intent intent, int flags, int startId) {
-		if (intent == null) {
-			LOG.d("onStartCommand: null intent received, issuing START_SERVICE");
-			intent = new Intent(TransportConstants.ACTION_START_SERVICE);
-		} else if (isRunning() != sSharedPreferences.getBoolean(IS_RUNNING_KEY, false)) {
-			// The persistently saved state, returned by isRunning(), is different from the one the
-			// static boolean reports. Recover the persistent state.
-			String action;
-			if (!isRunning()) {
-				// Service is not running, but the persistent state says it was. Restore the running
-				// state.
-				action = TransportConstants.ACTION_START_SERVICE;
-			} else {
-				// This case should not really happen. Usually the situation is that a running
-				// service got killed by Android and is then restarted without a null intent
-				// (probably because there is an intent to be delivered at restart time). In which
-				// case isRunning() should return 'true', but sIsRunning is set to 'false'.
-				action = TransportConstants.ACTION_STOP_SERVICE;
-			}
-			LOG.i("onStartCommand: Service running state went out of sync: isRunning()="
-					+ isRunning() + ". Start service with action: " + action);
-			Intent startOrStopIntent = new Intent(action);
-			startOrStopIntent.setClass(this, mServiceClass);
+		// The intent is null if Android restarted this sticky service after its process was killed.
+		final String action = intent == null ? null : intent.getAction();
+		LOG.d("onStartCommand begin: action=" + action + " flags=" + flags + " startId=" + startId
+				+ " isRunning=" + isRunning());
 
-			if (Build.VERSION.SDK_INT >= 26) {
-				Notification notification = new Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
-								.setContentText(mName)
-								.build();
-				int notificationId = 1;
-
-				if (Build.VERSION.SDK_INT >= 34) {
-					startForeground(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-				} else {
-					startForeground(notificationId, notification);
-				}
-			} else {
-				startService(startOrStopIntent);
-			}
-		}
-		LOG.d("onStartCommand begin: intent=" + intent.getAction() + " flags=" + flags + " startId="
-				+ startId + " isRunning=" + isRunning());
-
-		boolean stickyStart = true;
-		final String action = intent.getAction();
-		if (TransportConstants.ACTION_STOP_SERVICE.equals(action)) {
-			setIsRunning(false);
-			stickyStart = false;
-		} else if (TransportConstants.ACTION_START_SERVICE.equals(action)) {
+		if (TransportConstants.ACTION_START_SERVICE.equals(action)) {
 			setIsRunning(true);
-		}
-		// If the service is not running, and we receive something else then
-		// START_SERVICE, then don't start sticky to prevent the service from
-		// running
-		else if (!isRunning() && !TransportConstants.ACTION_START_SERVICE.equals(action)) {
-			LOG.d("onStartCommand: service not running and action (" + action
-					+ ") not start. Don't start sticky");
-			stickyStart = false;
-		}
-		performInServiceHandler(intent);
-
-		if (Build.VERSION.SDK_INT >= 31) {
-			// Starting apps targeting API level 31 or higher are
-			// not allowed to start a sticky foreground service
-			// from background.
-			stickyStart = false;
+		} else if (TransportConstants.ACTION_STOP_SERVICE.equals(action)) {
+			setIsRunning(false);
+		} else if (!isRunning() && sSharedPreferences.getBoolean(IS_RUNNING_KEY, false)) {
+			// The service was running, but its process got killed in the meantime. Recover the
+			// running state before the intent, if there is one, is handled. Note that we can not rely
+			// on receiving a null intent in this case, as there may be a pending intent which is
+			// delivered instead.
+			LOG.i("onStartCommand: Recovering running state. action=" + action);
+			setIsRunning(true);
+			performInServiceHandler(new Intent(TransportConstants.ACTION_START_SERVICE), startId);
 		}
 
+		if (isRunning()) {
+			// Without being a foreground service, Android 12 and higher will freeze this process,
+			// and hence the connection, after some time.
+			ensureForeground();
+		}
+
+		if (intent != null) {
+			performInServiceHandler(intent, startId);
+		}
+
+		// If the service is not running, then do not start sticky, to prevent the service from
+		// getting restarted.
+		final boolean stickyStart = isRunning();
 		LOG.d("onStartCommand result: stickyStart=" + stickyStart + " action=" + action);
 		return stickyStart ? START_STICKY : START_NOT_STICKY;
+	}
+
+	/**
+	 * Starts the given transport service if it was running, according to the persistently saved
+	 * state, when its process was terminated.
+	 */
+	static void startIfItWasRunning(Context context, String serviceClassName) {
+		if (!getServiceStatePreferences(context).getBoolean(IS_RUNNING_KEY, false)) return;
+
+		LOG.i("startIfItWasRunning: starting " + serviceClassName);
+		Intent intent = new Intent(TransportConstants.ACTION_START_SERVICE);
+		intent.setClassName(context, serviceClassName);
+		if (Build.VERSION.SDK_INT >= 26) {
+			context.startForegroundService(intent);
+		} else {
+			context.startService(intent);
+		}
+	}
+
+	/**
+	 * Set the human readable status of the transport, e.g. "connected", which is shown in the
+	 * notification of the foreground service.
+	 */
+	public static void setNotificationStatus(String status) {
+		synchronized (NOTIFICATION_LOCK) {
+			sStatus = status;
+			if (sForegroundService == null) return;
+
+			((NotificationManager) sForegroundService.getSystemService(NOTIFICATION_SERVICE))
+					.notify(NOTIFICATION_ID, sForegroundService.createNotification());
+		}
+	}
+
+	private void ensureForeground() {
+		// Older Android versions do not require a foreground service to keep a started service, so
+		// do not bother the user with a notification.
+		if (Build.VERSION.SDK_INT < 26) return;
+
+		synchronized (NOTIFICATION_LOCK) {
+			if (sForegroundService == this) return;
+
+			Notification notification = createNotification();
+			if (Build.VERSION.SDK_INT >= 34) {
+				startForeground(NOTIFICATION_ID, notification,
+						ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+			} else {
+				startForeground(NOTIFICATION_ID, notification);
+			}
+			sForegroundService = this;
+		}
+	}
+
+	@TargetApi(26)
+	private Notification createNotification() {
+		PackageManager packageManager = getPackageManager();
+
+		Notification.Builder builder = new Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
+				.setSmallIcon(RTool.getDrawableId(this, "ic_stat_maxs"))
+				.setContentTitle(getApplicationInfo().loadLabel(packageManager))
+				.setContentText(sStatus)
+				.setStyle(new Notification.BigTextStyle().bigText(sStatus))
+				.setCategory(Notification.CATEGORY_SERVICE)
+				.setShowWhen(false)
+				.setOnlyAlertOnce(true)
+				.setOngoing(true);
+
+		Intent openMain = packageManager
+				.getLaunchIntentForPackage(TransportConstants.MAIN_PACKAGE);
+		if (openMain != null) {
+			builder.setContentIntent(PendingIntent.getActivity(this, 0, openMain,
+					PendingIntent.FLAG_IMMUTABLE));
+		}
+
+		// MAXS main knows if MAXS is supposed to be running, therefore do not simply stop the
+		// transport, but ask MAXS main to do so. An older MAXS main may not support this yet.
+		Intent requestStop = new Intent(TransportConstants.ACTION_REQUEST_STOP);
+		requestStop.setPackage(TransportConstants.MAIN_PACKAGE);
+		if (!packageManager.queryIntentServices(requestStop, 0).isEmpty()) {
+			requestStop.setPackage(null);
+			requestStop.setClassName(TransportConstants.MAIN_PACKAGE,
+					TransportConstants.MAIN_TRANSPORT_SERVICE);
+			requestStop.putExtra(GlobalConstants.EXTRA_PACKAGE, getPackageName());
+			PendingIntent pendingIntent = PendingIntent.getService(this, 0, requestStop,
+					PendingIntent.FLAG_IMMUTABLE);
+			builder.addAction(new Notification.Action.Builder(null,
+					RTool.getString(this, "transport_notification_disconnect"), pendingIntent)
+							.build());
+		}
+
+		return builder.build();
+	}
+
+	private static SharedPreferences getServiceStatePreferences(Context context) {
+		return context.getSharedPreferences(SHARED_PREFERENCES_NAME, Context.MODE_PRIVATE);
 	}
 
 	private static void setIsRunning(boolean isRunning) {
@@ -229,9 +326,6 @@ public abstract class MAXSTransportService extends Service {
 		intent.setClassName(TransportConstants.MAIN_PACKAGE,
 				TransportConstants.MAIN_TRANSPORT_SERVICE);
 		intent.putExtra(GlobalConstants.EXTRA_PACKAGE, transportPackage);
-		ComponentName componentName = context.startService(intent);
-		if (componentName == null) {
-			LOG.w("Could not find component for MAXS status update request");
-		}
+		ServiceUtil.startMainService(context, intent);
 	}
 }

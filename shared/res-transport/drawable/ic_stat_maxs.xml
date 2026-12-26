@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar variant of ic_maxs.svg. Android only uses the alpha channel of this icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24" >
+
+    <path
+        android:pathData="M12,2.25 a9.75,9.75 0 1,0 0,19.5 a9.75,9.75 0 1,0 0,-19.5 z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5" />
+    <path
+        android:pathData="M8,17.5 L8,6.5 L12,9.75 L16,6.5 L16,17.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75" />
+
+</vector>

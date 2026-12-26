@@ -19,6 +19,10 @@ package org.projectmaxs.transport.xmpp;
 
 import org.jivesoftware.smack.util.Async;
 import org.jivesoftware.smackx.ping.android.ServerPingWithAlarmManager;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
 import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.Message;
 import org.projectmaxs.shared.global.jul.JULHandler;
@@ -43,7 +47,7 @@ public class TransportService extends MAXSTransportService {
 			+ ".xmppservice.XMPPFileTransfer$MAXSOutgoingFileTransferService";
 
 	public TransportService() {
-		super("XMPP", TransportService.class);
+		super("XMPP");
 	}
 
 	// @formatter:off
@@ -60,6 +64,13 @@ public class TransportService extends MAXSTransportService {
 	// @formatter:on
 
 	private static final Log LOG = Log.getLog();
+
+	/**
+	 * Actions which may establish the connection, and which only make sense if the service is running.
+	 */
+	private static final Set<String> CONNECTION_ACTIONS = new HashSet<>(Arrays.asList(
+			Constants.ACTION_NETWORK_CONNECTED, Constants.ACTION_NETWORK_DISCONNECTED,
+			Constants.ACTION_NETWORK_TYPE_CHANGED, Constants.ACTION_CONNECTION_CLOSED_ON_ERROR));
 
 	private XMPPService mXMPPService;
 
@@ -97,6 +108,8 @@ public class TransportService extends MAXSTransportService {
 			Async.go(new Runnable() {
 				@Override
 				public void run() {
+					// Do not disconnect a new instance of this service, which shares xmppService.
+					if (isRunning()) return;
 					xmppService.disconnect();
 				}
 			});
@@ -115,6 +128,18 @@ public class TransportService extends MAXSTransportService {
 
 		final String action = intent.getAction();
 		LOG.d("onHandleIntent: " + action);
+
+		if (!isRunning() && CONNECTION_ACTIONS.contains(action)) {
+			// For example if the connection got closed on error while disconnecting. Do not connect
+			// again after the user stopped the service.
+			LOG.d("Not handling " + action + " because the service is not running");
+			if (action.equals(Constants.ACTION_CONNECTION_CLOSED_ON_ERROR)) {
+				// Ensure that a following start does not assume that there is still a connection.
+				mXMPPService.instantDisconnect();
+			}
+			return;
+		}
+
 		switch (action) {
 		case TransportConstants.ACTION_START_SERVICE:
 			if (hasMessage(TransportConstants.ACTION_STOP_SERVICE.hashCode())) {
@@ -130,8 +155,8 @@ public class TransportService extends MAXSTransportService {
 				break;
 			}
 			NetworkConnectivityReceiver.unregister(this);
+			// The service is stopped by MAXSTransportService after this intent was handled.
 			mXMPPService.disconnect();
-			stopSelf();
 			break;
 		case TransportConstants.ACTION_SET_STATUS:
 			CurrentStatus status = intent.getParcelableExtra(GlobalConstants.EXTRA_CONTENT);

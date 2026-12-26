@@ -39,6 +39,7 @@ public class XMPPStatus extends StateChangeListener {
 	private static final Log LOG = Log.getLog();
 
 	private final XMPPRoster mXMPPRoster;
+	private final Context mContext;
 
 	private XMPPConnection mConnection;
 	private CurrentStatus mActiveStatus = null;
@@ -46,6 +47,7 @@ public class XMPPStatus extends StateChangeListener {
 
 	protected XMPPStatus(XMPPRoster xmppRoster, Context context) {
 		mXMPPRoster = xmppRoster;
+		mContext = context;
 		xmppRoster.addMasterJidListener(new MasterJidListener() {
 			@Override
 			public void masterJidAvailable() {
@@ -75,6 +77,11 @@ public class XMPPStatus extends StateChangeListener {
 
 	@Override
 	public void connected(XMPPConnection connection) {
+		if (mDesiredStatus == null) {
+			// The request in the constructor got lost if the user had not yet allowed the transport
+			// to use MAXS main.
+			MAXSTransportService.requestMaxsStatusUpdate(mContext, Constants.PACKAGE);
+		}
 		sendStatus();
 	}
 

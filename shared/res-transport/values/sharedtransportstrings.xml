@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <string name="DozeAskForWhitelist">MAXS Transport XMPP needs to get whitelisted from doze mode restirctions. The XMPP transport is optimized to keep the battery consumption minimal. You will not notice that it is running in background. If you nevertheless experience battery issues, then please report this as bug. Whitelist the transport?</string>
+    <string name="DozeAskForWhitelist">MAXS Transport XMPP needs to get whitelisted from doze mode restirctions. The XMPP transport is optimized to keep the battery consumption minimal. If you nevertheless experience battery issues, then please report this as bug. Whitelist the transport?</string>
     <string name="DozeWhitelist">Whitelist</string>
     <string name="DozeDoNotWhitelist">Do not whitelist</string>
     <string name="AskAgain">Ask Again</string>
+    <string name="transport_notification_channel">Connection status</string>
+    <string name="transport_notification_channel_desc">Shown while MAXS is running. Android requires it to keep the connection alive. You can turn it off, MAXS will continue to work.</string>
+    <string name="transport_notification_disconnect">Disconnect</string>
 
 </resources>

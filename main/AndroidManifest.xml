@@ -84,6 +84,7 @@
     <uses-permission android:name="org.projectmaxs.permission.USE_FILEWRITE" />
     <uses-permission android:name="org.projectmaxs.permission.USE_FILEREAD" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
@@ -165,6 +166,7 @@
                 <action android:name="org.projectmaxs.main.REGISTER_TRANSPORT" />
                 <action android:name="org.projectmaxs.main.PERFORM_COMMAND" />
                 <action android:name="org.projectmaxs.main.UPDATE_TRANSPORT_STATUS" />
+                <action android:name="org.projectmaxs.main.REQUEST_STOP" />
             </intent-filter>
         </service>
         <service
@@ -190,6 +192,11 @@
         <receiver android:name=".receivers.BootCompletedReceiver" android:exported="true" >
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".receivers.MyPackageReplacedReceiver" android:exported="false" >
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

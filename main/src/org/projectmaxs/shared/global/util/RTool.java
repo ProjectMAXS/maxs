@@ -36,19 +36,25 @@ public class RTool {
 	}
 
 	public static int getStringId(Context context, String resourceName) {
+		return getStringId(getRClass(context), resourceName);
+	}
+
+	private static Class<?> getRClass(Context context) {
 		String rClassString = context.getPackageName() + ".R";
-		Class<?> rclass;
 		try {
-			rclass = Class.forName(rClassString);
+			return Class.forName(rClassString);
 		} catch (ClassNotFoundException e) {
 			// There must be an R class. If not something went wrong.
 			throw new IllegalStateException(e);
 		}
-		return getStringId(rclass, resourceName);
 	}
 
 	public static int getStringId(Class<?> rclass, String resourceName) {
 		return getId(rclass, "string", resourceName);
+	}
+
+	public static int getDrawableId(Context context, String resourceName) {
+		return getId(getRClass(context), "drawable", resourceName);
 	}
 
 	private static int getId(Class<?> rClass, String resourceType, String resourceName) {

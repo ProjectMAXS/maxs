@@ -27,9 +27,11 @@ import org.jivesoftware.smack.sm.packet.StreamManagement;
 import org.jivesoftware.smack.tcp.XMPPTCPConnection;
 import org.jivesoftware.smackx.privacy.PrivacyListManager;
 import org.projectmaxs.shared.global.GlobalConstants;
+import org.projectmaxs.shared.global.util.ServiceUtil;
 import org.projectmaxs.shared.global.util.DateTimeUtil;
 import org.projectmaxs.shared.global.util.Log;
 import org.projectmaxs.shared.maintransport.TransportConstants;
+import org.projectmaxs.shared.transport.MAXSTransportService;
 import org.projectmaxs.transport.xmpp.Settings;
 import org.projectmaxs.transport.xmpp.util.Constants;
 
@@ -181,6 +183,7 @@ public class HandleTransportStatus extends StateChangeListener {
 
 	protected void setAndSendStatus(String status) {
 		mStatusString = status;
+		MAXSTransportService.setNotificationStatus(status);
 		sendStatus();
 	}
 
@@ -190,6 +193,6 @@ public class HandleTransportStatus extends StateChangeListener {
 				TransportConstants.MAIN_TRANSPORT_SERVICE);
 		intent.putExtra(GlobalConstants.EXTRA_PACKAGE, Constants.PACKAGE);
 		intent.putExtra(GlobalConstants.EXTRA_CONTENT, mStatusString);
-		mContext.startService(intent);
+		ServiceUtil.startMainService(mContext, intent);
 	}
 }

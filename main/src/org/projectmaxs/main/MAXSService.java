@@ -42,6 +42,7 @@ import org.projectmaxs.shared.maintransport.TransportInformation.TransportCompon
 
 import android.app.Service;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Binder;
 import android.os.Build;
@@ -145,12 +146,6 @@ public class MAXSService extends Service {
 			break;
 		default:
 			throw new IllegalStateException("MAXSService unknown action " + action);
-		}
-		if (Build.VERSION.SDK_INT >= 31) {
-			// Starting apps targeting API level 31 or higher are
-			// not allowed to start a sticky foreground service
-			// from background.
-			sticky = false;
 		}
 		return sticky ? START_STICKY : START_NOT_STICKY;
 	}
@@ -348,23 +343,73 @@ public class MAXSService extends Service {
 			LOG.w("setStatus: transport not found package=" + transportPackage + " class=" + cls);
 	}
 
+	/**
+	 * Request the status of the given transport, and start it if MAXS is running. Starting is required if the transport got registered
+	 * after MAXS was started, for example because the user re-installed the transport. It does
+	 * nothing if the transport is already running.
+	 */
+	void onTransportRegistered(String transportPackage) {
+		if (sIsRunning) {
+			sendActionToTransportService(TransportConstants.ACTION_START_SERVICE, transportPackage);
+		}
+		// The registration resets the status to unknown.
+		sendActionToTransportService(TransportConstants.ACTION_REQUEST_TRANSPORT_STATUS,
+				transportPackage);
+	}
+
+	private void sendActionToTransportService(String action, String transportPackage) {
+		Intent intent = new Intent(action);
+		intent.setClassName(transportPackage, transportPackage
+				+ TransportConstants.TRANSPORT_SERVICE);
+		ComponentName cn = startServiceCompat(intent);
+		if (cn == null) {
+			LOG.e("sendActionToTransportService: No service found for " + transportPackage);
+		}
+	}
+
 	private void sendActionToAllTransportServices(String action) {
 		List<TransportInformation> transports = mTransportRegistry.getAllTransports();
 		for (TransportInformation ti : transports) {
-			Intent intent = new Intent(action);
-			String transportPackage = ti.getTransportPackage();
+			sendActionToTransportService(action, ti.getTransportPackage());
+		}
+	}
+
+	/**
+	 * Start MAXS if it was running, according to the persistently saved state, when its process was
+	 * terminated.
+	 */
+	public static void startIfItWasRunning(Context context) {
+		if (!Settings.getInstance(context).getServiceState()) return;
+
+		LOG.i("startIfItWasRunning: starting");
+		Intent intent = new Intent(context, MAXSService.class);
+		intent.setAction(Constants.ACTION_START_SERVICE);
+		context.startService(intent);
+	}
+
+	/**
+	 * Stop MAXS because the given transport requested it.
+	 */
+	void requestStop(String transportPackage) {
+		LOG.i("requestStop: Stop requested by " + transportPackage);
+		if (sIsRunning) {
+			sendActionToMyself(Constants.ACTION_STOP_SERVICE);
+		} else {
+			// The transport is running, although MAXS is not. Ensure that the transport stops.
+			Intent intent = new Intent(TransportConstants.ACTION_STOP_SERVICE);
 			intent.setClassName(transportPackage, transportPackage
 					+ TransportConstants.TRANSPORT_SERVICE);
-			ComponentName cn = startServiceCompat(intent);
-			if (cn == null) {
-				LOG.e("sendActionToAllTransportServices: No service found for " + transportPackage);
-			}
+			startServiceCompat(intent);
 		}
 	}
 
 	private void startService() {
+		sendActionToMyself(Constants.ACTION_START_SERVICE);
+	}
+
+	private void sendActionToMyself(String action) {
 		Intent intent = new Intent(this, MAXSService.class);
-		intent.setAction(Constants.ACTION_START_SERVICE);
+		intent.setAction(action);
 		startServiceCompat(intent);
 	}
 

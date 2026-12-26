@@ -60,6 +60,7 @@ public class MAXSTransportIntentService extends MAXSIntentServiceWithMAXSService
 			TransportInformation ti = intent
 					.getParcelableExtra(TransportConstants.EXTRA_TRANSPORT_INFORMATION);
 			mTransportRegistry.registerTransport(ti);
+			maxsService.onTransportRegistered(ti.getTransportPackage());
 			break;
 		case GlobalConstants.ACTION_PERFORM_COMMAND:
 			String fullCommand = intent.getStringExtra(TransportConstants.EXTRA_COMMAND);
@@ -75,6 +76,9 @@ public class MAXSTransportIntentService extends MAXSIntentServiceWithMAXSService
 			CurrentStatus currentStatus = StatusRegistry.getInstanceAndInit(this)
 					.getCurrentStatus();
 			maxsService.sendCurrentStatus(currentStatus, transportPackage);
+			break;
+		case TransportConstants.ACTION_REQUEST_STOP:
+			maxsService.requestStop(transportPackage);
 			break;
 		default:
 			throw new IllegalStateException("onHandleIntent: unknown action " + action);

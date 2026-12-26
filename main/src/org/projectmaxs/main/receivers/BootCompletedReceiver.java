@@ -42,6 +42,8 @@ public class BootCompletedReceiver extends BroadcastReceiver {
 			Intent startServiceIntent = new Intent(Constants.ACTION_START_SERVICE);
 			startServiceIntent.setClass(context, MAXSService.class);
 			context.startService(startServiceIntent);
+		} else {
+			MAXSService.startIfItWasRunning(context);
 		}
 	}
 

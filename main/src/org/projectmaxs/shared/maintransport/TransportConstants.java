@@ -31,6 +31,11 @@ public class TransportConstants {
 	public static final String ACTION_REGISTER_TRANSPORT = MAIN_PACKAGE + ".REGISTER_TRANSPORT";
 	public static final String ACTION_UPDATE_TRANSPORT_STATUS = MAIN_PACKAGE
 			+ ".UPDATE_TRANSPORT_STATUS";
+	/**
+	 * Send by a transport to main to request that MAXS is stopped, e.g., because the user pressed
+	 * "Disconnect" in the transport's notification.
+	 */
+	public static final String ACTION_REQUEST_STOP = MAIN_PACKAGE + ".REQUEST_STOP";
 
 	public static final String ACTION_REQUEST_TRANSPORT_STATUS = TRANSPORT_PACKAGE
 			+ ".REQUEST_TRANSPORT_STATUS";

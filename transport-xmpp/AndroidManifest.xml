@@ -56,6 +56,14 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name="org.projectmaxs.shared.transport.MAXSTransportReplacedReceiver"
+            android:exported="false" >
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".TransportService"
             android:permission="org.projectmaxs.permission.USE_TRANSPORT"

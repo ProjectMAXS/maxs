@@ -73,6 +73,7 @@ import org.jxmpp.stringprep.XmppStringprepException;
 import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.util.FileUtil;
 import org.projectmaxs.shared.global.util.Log;
+import org.projectmaxs.shared.global.util.ServiceUtil;
 import org.projectmaxs.shared.maintransport.CommandOrigin;
 import org.projectmaxs.shared.maintransport.CurrentStatus;
 import org.projectmaxs.shared.maintransport.TransportConstants;
@@ -86,11 +87,10 @@ import org.projectmaxs.transport.xmpp.util.Constants;
 import org.projectmaxs.transport.xmpp.util.XHTMLIMUtil;
 
 import android.annotation.SuppressLint;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 
 public class XMPPService {
 	private static final Log LOG = Log.getLog();
@@ -159,8 +159,14 @@ public class XMPPService {
 	private final Runnable mReconnectRunnable = new Runnable() {
 		@Override
 		public void run() {
-			LOG.d("scheduleReconnect: calling tryToConnect");
-			tryToConnect();
+			synchronized (XMPPService.this) {
+				if (mState != State.WaitingForRetry) {
+					LOG.d("scheduleReconnect: not trying to connect because state is " + mState);
+					return;
+				}
+				LOG.d("scheduleReconnect: calling tryToConnect");
+				tryToConnect();
+			}
 		}
 	};
 
@@ -172,7 +178,12 @@ public class XMPPService {
 
 	private XMPPTCPConnectionConfiguration mConnectionConfiguration;
 	private XMPPTCPConnection mConnection;
-	private Handler mReconnectHandler;
+
+	/**
+	 * Uses its own thread, because the reconnect must neither depend on the lifetime of the thread
+	 * of the transport service, nor on scheduleReconnect() being called from a thread with a Looper.
+	 */
+	private final Handler mReconnectHandler;
 
 	private int mReconnectionAttemptCount;
 
@@ -188,8 +199,9 @@ public class XMPPService {
 	 * @return The XMPPService instance.
 	 */
 	public static synchronized XMPPService getInstance(Context context) {
-		// TODO: We shoud probably use the application context here: context.getApplicationContext().
-		if (sXMPPService == null) sXMPPService = new XMPPService(context);
+		// Use the application context, because the XMPPService outlives the given Activity or Service.
+		// Android unregisters all receivers of an Activity or Service when it gets destroyed.
+		if (sXMPPService == null) sXMPPService = new XMPPService(context.getApplicationContext());
 		return sXMPPService;
 	}
 
@@ -200,6 +212,10 @@ public class XMPPService {
 		mContext = context;
 		mSettings = Settings.getInstance(context);
 		mMessagesTable = MessagesTable.getInstance(context);
+
+		HandlerThread reconnectThread = new HandlerThread("XMPPService Reconnect");
+		reconnectThread.start();
+		mReconnectHandler = new Handler(reconnectThread.getLooper());
 
 		// SendStanzaDatabaseHandler should be the first
 		addListener(new SendStanzaDatabaseHandler(this));
@@ -501,31 +517,23 @@ public class XMPPService {
 		intent.setClassName(GlobalConstants.MAIN_PACKAGE,
 				TransportConstants.MAIN_TRANSPORT_SERVICE);
 
-		ComponentName cn;
-		if (Build.VERSION.SDK_INT >= 26) {
-			cn = mContext.startForegroundService(intent);
-		} else {
-			cn = mContext.startService(intent);
-		}
-		if (cn == null) {
-			LOG.e("newMessageFromMasterJID: could not start main transport service");
-		}
+		ServiceUtil.startMainForegroundService(mContext, intent);
 	}
 
 	private void scheduleReconnect(String optionalReason) {
-		if (mReconnectHandler == null) mReconnectHandler = new Handler();
 		newState(State.WaitingForRetry, optionalReason);
 		mReconnectHandler.removeCallbacks(mReconnectRunnable);
 		int reconnectDelaySeconds;
 		final int MINIMAL_DELAY_SECONDS = 10;
+		final int MAXIMAL_DELAY_SECONDS = 60 * 30; // 30 minutes
 		final int ATTEMPTS_WITHOUT_PENALTY = 60;
 		if (mReconnectionAttemptCount <= ATTEMPTS_WITHOUT_PENALTY) {
 			reconnectDelaySeconds = MINIMAL_DELAY_SECONDS;
 		} else {
 			int delayFunctionResult = MINIMAL_DELAY_SECONDS * ((int) Math
 					.pow(mReconnectionAttemptCount - ATTEMPTS_WITHOUT_PENALTY - 1, 1.2));
-			// Maximum delay is 30 minutes
-			reconnectDelaySeconds = Math.max(delayFunctionResult, 60 * 30);
+			reconnectDelaySeconds = Math.max(MINIMAL_DELAY_SECONDS,
+					Math.min(delayFunctionResult, MAXIMAL_DELAY_SECONDS));
 		}
 		mReconnectionAttemptCount++;
 		LOG.d("scheduleReconnect: scheduling reconnect in " + reconnectDelaySeconds + " seconds");
