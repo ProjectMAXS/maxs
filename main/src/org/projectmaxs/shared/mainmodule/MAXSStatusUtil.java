@@ -30,6 +30,7 @@ public class MAXSStatusUtil {
 
 	public static void maybeUpdateStatus(Context context, StatusInformation statusInformation) {
 		ArrayList<StatusInformation> statusInformations = new ArrayList<>(1);
+		statusInformations.add(statusInformation);
 		maybeUpdateStatus(context, statusInformations);
 	}
 

@@ -90,7 +90,8 @@ public class MAXSAmbientTemperatureManager extends MAXSService.StartStopListener
 	@Override
 	public void onSensorChanged(SensorEvent event) {
 		float ambientTemperature = event.values[0];
-		if (mAmbientTemperature != null && mAmbientTemperature.doesNotRepresentNumber(ambientTemperature)) {
+		if (mAmbientTemperature != null
+				&& mAmbientTemperature.doesRepresentNumber(ambientTemperature)) {
 			return;
 		}
 
