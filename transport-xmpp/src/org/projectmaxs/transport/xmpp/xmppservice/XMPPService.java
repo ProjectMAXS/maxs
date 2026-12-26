@@ -43,11 +43,14 @@ import org.jivesoftware.smack.debugger.SmackDebuggerFactory;
 import org.jivesoftware.smack.packet.Message;
 import org.jivesoftware.smack.packet.MessageBuilder;
 import org.jivesoftware.smack.packet.Presence;
+import org.jivesoftware.smack.packet.StreamError;
 import org.jivesoftware.smack.roster.Roster;
 import org.jivesoftware.smack.roster.RosterLoadedListener;
 import org.jivesoftware.smack.roster.RosterUtil;
 import org.jivesoftware.smack.roster.rosterstore.DirectoryRosterStore;
 import org.jivesoftware.smack.roster.rosterstore.RosterStore;
+import org.jivesoftware.smack.sasl.SASLError;
+import org.jivesoftware.smack.sasl.SASLErrorException;
 import org.jivesoftware.smack.sasl.SASLMechanism;
 import org.jivesoftware.smack.tcp.XMPPTCPConnection;
 import org.jivesoftware.smack.tcp.XMPPTCPConnectionConfiguration;
@@ -80,6 +83,7 @@ import org.projectmaxs.shared.maintransport.TransportConstants;
 import org.projectmaxs.shared.transport.transform.TransformMessageContent;
 import org.projectmaxs.transport.xmpp.Settings;
 import org.projectmaxs.transport.xmpp.database.MessagesTable;
+import org.projectmaxs.transport.xmpp.receivers.ReconnectAlarmReceiver;
 import org.projectmaxs.transport.xmpp.smack.provider.MAXSElementProvider;
 import org.projectmaxs.transport.xmpp.smack.stanza.MAXSElement;
 import org.projectmaxs.transport.xmpp.util.ConnectivityManagerUtil;
@@ -91,12 +95,30 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.PowerManager;
+import android.os.SystemClock;
 
 public class XMPPService {
 	private static final Log LOG = Log.getLog();
 
 	@SuppressLint("StaticFieldLeak")
-	private static XMPPService sXMPPService;
+	private static volatile XMPPService sXMPPService;
+
+	/**
+	 * Upper limit for how long a single connection attempt may keep the device awake. The wake lock
+	 * is released as soon as the attempt is finished, which usually takes much less time.
+	 */
+	private static final long CONNECT_WAKE_LOCK_TIMEOUT_MILLIS = 5 * 60 * 1000;
+
+	/**
+	 * The minimal delay of the reconnect alarm.
+	 */
+	private static final int MINIMAL_ALARM_DELAY_SECONDS = 60;
+
+	/**
+	 * How long a connection must exist until the delays for the next reconnect start over again.
+	 */
+	private static final long STABLE_CONNECTION_MILLIS = 60 * 1000;
 
 	private final Set<StateChangeListener> mStateChangeListeners = new CopyOnWriteArraySet<StateChangeListener>();
 
@@ -188,6 +210,23 @@ public class XMPPService {
 	private int mReconnectionAttemptCount;
 
 	/**
+	 * How often the alarm, i.e., not the handler, triggered a reconnect since the last stable
+	 * connection.
+	 */
+	private int mReconnectAlarmCount;
+
+	/**
+	 * Incremented every time a reconnect is scheduled.
+	 */
+	private volatile int mReconnectScheduleCount;
+
+	/**
+	 * The elapsed realtime when the last connection was established, or 0 if there was none since the
+	 * last call of scheduleReconnect().
+	 */
+	private long mConnectedSince;
+
+	/**
 	 * Get an XMPPService
 	 * 
 	 * Note that because of MemorizingTrustManager Context must be an instance of Application,
@@ -266,6 +305,33 @@ public class XMPPService {
 
 	public void disconnect() {
 		changeState(XMPPService.State.Disconnected);
+	}
+
+	/**
+	 * Called if Smack reported that the connection was closed because of an error.
+	 */
+	public synchronized void connectionClosedOnError() {
+		if (mState == State.WaitingForRetry) {
+			LOG.d("connectionClosedOnError: a reconnect is already scheduled");
+			return;
+		}
+
+		instantDisconnect();
+		if (mState != State.InstantDisconnected && mState != State.Disconnected) return;
+
+		if (wasConnectionStable()) {
+			connect();
+		} else {
+			// Do not reconnect without a delay, as this would result in an endless loop if the server
+			// closes every connection shortly after the login. For example because another device uses
+			// the same account and resource.
+			scheduleReconnect("Connection closed");
+		}
+	}
+
+	private boolean wasConnectionStable() {
+		return mConnectedSince != 0
+				&& SystemClock.elapsedRealtime() - mConnectedSince >= STABLE_CONNECTION_MILLIS;
 	}
 
 	public void instantDisconnect() {
@@ -520,9 +586,60 @@ public class XMPPService {
 		ServiceUtil.startMainForegroundService(mContext, intent);
 	}
 
+	/**
+	 * Called on the main thread if the reconnect alarm fired.
+	 */
+	public static void onReconnectAlarm() {
+		// Do not create an instance here: If there is none, then there is also nothing to reconnect.
+		final XMPPService xmppService = sXMPPService;
+		if (xmppService == null) return;
+
+		final int scheduleCount = xmppService.mReconnectScheduleCount;
+		// The device may go back to sleep once the receiver of the alarm returns.
+		final PowerManager.WakeLock wakeLock = xmppService.acquireWakeLock();
+		xmppService.mReconnectHandler.post(new Runnable() {
+			@Override
+			public void run() {
+				try {
+					synchronized (xmppService) {
+						// If the alarm fired while there was an attempt to connect, then its purpose
+						// was only to wake up the device, so that the attempt could finish.
+						if (scheduleCount != xmppService.mReconnectScheduleCount) return;
+						if (xmppService.mState == State.WaitingForRetry) {
+							xmppService.mReconnectAlarmCount++;
+						}
+						xmppService.mReconnectRunnable.run();
+					}
+				} finally {
+					wakeLock.release();
+				}
+			}
+		});
+	}
+
+	private PowerManager.WakeLock acquireWakeLock() {
+		PowerManager powerManager = (PowerManager) mContext.getSystemService(Context.POWER_SERVICE);
+		PowerManager.WakeLock wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+				"MAXS:XMPPConnect");
+		// Otherwise release() may throw if the timeout already released the wake lock.
+		wakeLock.setReferenceCounted(false);
+		wakeLock.acquire(CONNECT_WAKE_LOCK_TIMEOUT_MILLIS);
+		return wakeLock;
+	}
+
+	private void cancelReconnect() {
+		mReconnectHandler.removeCallbacks(mReconnectRunnable);
+		ReconnectAlarmReceiver.cancel(mContext);
+	}
+
 	private void scheduleReconnect(String optionalReason) {
 		newState(State.WaitingForRetry, optionalReason);
 		mReconnectHandler.removeCallbacks(mReconnectRunnable);
+		if (wasConnectionStable()) {
+			mReconnectionAttemptCount = 0;
+			mReconnectAlarmCount = 0;
+		}
+		mConnectedSince = 0;
 		int reconnectDelaySeconds;
 		final int MINIMAL_DELAY_SECONDS = 10;
 		final int MAXIMAL_DELAY_SECONDS = 60 * 30; // 30 minutes
@@ -536,8 +653,19 @@ public class XMPPService {
 					Math.min(delayFunctionResult, MAXIMAL_DELAY_SECONDS));
 		}
 		mReconnectionAttemptCount++;
-		LOG.d("scheduleReconnect: scheduling reconnect in " + reconnectDelaySeconds + " seconds");
+		mReconnectScheduleCount++;
+
+		// The handler does not count the time the device spends in deep sleep. Therefore also use an
+		// alarm, which wakes up the device. To save power, it fires less often than the handler and
+		// its delay is doubled every time it was required: 1, 2, 4, 8, 16 and finally 30 minutes.
+		final int alarmDelaySeconds = Math.max(reconnectDelaySeconds,
+				Math.min(MINIMAL_ALARM_DELAY_SECONDS << Math.min(mReconnectAlarmCount, 5),
+						MAXIMAL_DELAY_SECONDS));
+
+		LOG.d("scheduleReconnect: scheduling reconnect in " + reconnectDelaySeconds
+				+ " seconds, or " + alarmDelaySeconds + " seconds if the device sleeps");
 		mReconnectHandler.postDelayed(mReconnectRunnable, reconnectDelaySeconds * 1000);
+		ReconnectAlarmReceiver.schedule(mContext, alarmDelaySeconds * 1000L);
 	}
 
 	private void newState(State newState) {
@@ -656,6 +784,8 @@ public class XMPPService {
 		case WaitingForRetry:
 			switch (desiredState) {
 			case WaitingForNetwork:
+				cancelReconnect();
+				mReconnectAlarmCount = 0;
 				newState(State.WaitingForNetwork);
 				break;
 			case Connected:
@@ -667,8 +797,9 @@ public class XMPPService {
 				break;
 			case InstantDisconnected:
 			case Disconnected:
+				cancelReconnect();
+				mReconnectAlarmCount = 0;
 				newState(desiredState);
-				mReconnectHandler.removeCallbacks(mReconnectRunnable);
 				break;
 			default:
 				throw new IllegalStateException();
@@ -681,15 +812,39 @@ public class XMPPService {
 	}
 
 	private synchronized void tryToConnect() {
+		// Keep the device awake, otherwise the attempt may get stuck half way through.
+		final PowerManager.WakeLock wakeLock = acquireWakeLock();
+		try {
+			mReconnectHandler.removeCallbacks(mReconnectRunnable);
+			// The wake lock comes too late if the device is already about to enter deep sleep. Ensure
+			// that it wakes up again, as otherwise nothing continues this attempt.
+			ReconnectAlarmReceiver.schedule(mContext, MINIMAL_ALARM_DELAY_SECONDS * 1000L);
+			tryToConnectInternal();
+		} finally {
+			// Otherwise scheduleReconnect() already replaced the alarm.
+			if (mState != State.WaitingForRetry) cancelReconnect();
+			wakeLock.release();
+		}
+	}
+
+	private void tryToConnectInternal() {
 		String failureReason = mSettings.checkIfReadyToConnect();
 		if (failureReason != null) {
 			LOG.w("tryToConnect: failureReason=" + failureReason);
+			// Do not stay in WaitingForRetry, because there will be no further retry.
+			if (mState == State.WaitingForRetry) newState(State.Disconnected, failureReason);
 			mHandleTransportStatus.setAndSendStatus("Unable to connect: " + failureReason);
 			return;
 		}
 
 		if (isConnected()) {
 			LOG.d("tryToConnect: already connected, nothing to do here");
+			return;
+		}
+		if (ConnectivityManagerUtil.isDataConnectionBlocked(mContext)) {
+			// Android does not necessarily tell us when the network is no longer blocked, hence we
+			// can not wait for the network here.
+			scheduleReconnect("Network is blocked by Android");
 			return;
 		}
 		if (!ConnectivityManagerUtil.hasDataConnection(mContext)) {
@@ -713,9 +868,9 @@ public class XMPPService {
 			newState(State.Disconnected, e.getLocalizedMessage());
 			return;
 		}
-		if (mConnection == null || mConnectionConfiguration != latestConnectionConfiguration) {
-			mConnectionConfiguration = latestConnectionConfiguration;
-			connection = new XMPPTCPConnection(mConnectionConfiguration);
+		if (mConnection == null || mConnectionConfiguration != latestConnectionConfiguration
+				|| isRosterUnusable(mConnection)) {
+			connection = new XMPPTCPConnection(latestConnectionConfiguration);
 
 			final Roster roster = Roster.getInstanceFor(connection);
 
@@ -772,20 +927,28 @@ public class XMPPService {
 		LOG.d("tryToConnect: connect() returned without exception, calling login()");
 		try {
 			connection.login();
-		} catch (NoResponseException e) {
-			LOG.w("tryToConnect: NoResponseException. Scheduling reconnect.");
-			scheduleReconnect("Not response while loggin in.");
-			return;
 		} catch (Exception e) {
-			LOG.e("tryToConnect: login failed. New State: Disconnected", e);
-			newState(State.Disconnected, e.getLocalizedMessage());
+			// Smack does not close the connection if the login fails. Without this, the next
+			// attempt would leak the connection, or fail because it is already connected.
+			connection.instantShutdown();
+
+			if (isPermanentLoginFailure(e)) {
+				LOG.e("tryToConnect: login failed. New State: Disconnected", e);
+				newState(State.Disconnected, e.getLocalizedMessage());
+			} else {
+				LOG.w("tryToConnect: login failed. Scheduling reconnect.", e);
+				scheduleReconnect(e.getLocalizedMessage());
+			}
 			return;
 		} finally {
 			XMPPBundleAndDefer.enableBundleAndDefer();
 		}
 		// Login Successful
 
+		// Only set both together: If this attempt had failed, then the next one must not use the
+		// previous connection, as it may have been created from outdated settings.
 		mConnection = connection;
+		mConnectionConfiguration = latestConnectionConfiguration;
 
 		if (newConnection) {
 			synchronized (mStateChangeListeners) {
@@ -795,10 +958,40 @@ public class XMPPService {
 			}
 		}
 
-		mReconnectionAttemptCount = 0;
+		mConnectedSince = SystemClock.elapsedRealtime();
 		newState(State.Connected);
+		if (mState != State.Connected) {
+			LOG.d("tryToConnect: connection lost while changing the state to 'Connected'");
+			return;
+		}
+		// If the connection got closed before HandleConnectionListener was added to it, then nobody
+		// told us about that.
+		if (!mConnection.isAuthenticated()) {
+			LOG.w("tryToConnect: connection was closed right after the login");
+			newState(State.InstantDisconnected);
+			scheduleReconnect("Disconnected while connecting");
+			return;
+		}
 
 		LOG.d("tryToConnect: successfully connected \\o/");
+	}
+
+	/**
+	 * Check if trying to login again would be pointless, e.g., because the password is wrong. Servers
+	 * may also lock the account or block the address after too many failed logins.
+	 */
+	private static boolean isPermanentLoginFailure(Exception e) {
+		if (e instanceof SASLErrorException) {
+			SASLError saslError = ((SASLErrorException) e).getSASLFailure().getSASLError();
+			return saslError != SASLError.temporary_auth_failure;
+		}
+		if (e instanceof XMPPException.StreamErrorException) {
+			StreamError streamError = ((XMPPException.StreamErrorException) e).getStreamError();
+			return streamError.getCondition() == StreamError.Condition.not_authorized;
+		}
+		// No common SASL mechanism, or the server failed to authenticate itself.
+		if (e instanceof SmackException.SmackSaslException) return true;
+		return e instanceof RuntimeException;
 	}
 
 	private synchronized void disconnectConnection(boolean instant) {
@@ -815,6 +1008,16 @@ public class XMPPService {
 			}
 			newState(State.Disconnected);
 		}
+	}
+
+	/**
+	 * If a connection gets closed while its roster is loading, then the next login using this
+	 * connection blocks until the reply timeout, i.e. for 2 minutes, if Smack's roster knows any
+	 * presence. A resumed connection is not affected by this.
+	 */
+	private static boolean isRosterUnusable(XMPPTCPConnection connection) {
+		return !Roster.getInstanceFor(connection).isLoaded()
+				&& !connection.isDisconnectedButSmResumptionPossible();
 	}
 
 	private boolean shouldUseXmppConnection() {

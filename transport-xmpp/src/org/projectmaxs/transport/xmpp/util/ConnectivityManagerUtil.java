@@ -30,4 +30,16 @@ public class ConnectivityManagerUtil {
 		if (activeNetwork == null) return false;
 		return activeNetwork.isConnected();
 	}
+
+	/**
+	 * Check if there is a network which this app is currently not allowed to use, for example
+	 * because of Doze.
+	 */
+	public static final boolean isDataConnectionBlocked(Context context) {
+		final ConnectivityManager connectivityManager = (ConnectivityManager) context
+				.getSystemService(Context.CONNECTIVITY_SERVICE);
+		final NetworkInfo activeNetwork = connectivityManager.getActiveNetworkInfo();
+		if (activeNetwork == null) return false;
+		return activeNetwork.getDetailedState() == NetworkInfo.DetailedState.BLOCKED;
+	}
 }

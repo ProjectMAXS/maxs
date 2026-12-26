@@ -197,12 +197,11 @@ public class TransportService extends MAXSTransportService {
 				LOG.d("Not handling " + action + " because connection is (still/again) alive");
 				break;
 			}
-			mXMPPService.instantDisconnect();
 			if (action.equals(Constants.ACTION_CONNECTION_CLOSED_ON_ERROR)) {
-				// If the connection was closed on error, then try to reconnect now. In case
-				// NETWORK_TYPE_CHANGED was send, then we will receive a NETWORK_CONNECTED intent
-				// also, which would trigger the reconnect.
-				mXMPPService.connect();
+				mXMPPService.connectionClosedOnError();
+			} else {
+				// We will also receive a NETWORK_CONNECTED intent, which triggers the reconnect.
+				mXMPPService.instantDisconnect();
 			}
 			break;
 		default:

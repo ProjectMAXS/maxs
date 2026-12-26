@@ -43,6 +43,11 @@ If MAXS was running, then it starts again after the device was rebooted
 and after MAXS was updated. It does not start again if you used "Force
 stop" in Android's settings. In this case you need to open MAXS main.
 
+If the XMPP server can not be reached, then MAXS tries again every 10
+seconds, and less often after some time. While the device sleeps, MAXS
+wakes it up for this after about 1, 2, 4, 8, 16 minutes and then every
+30 minutes. Android may delay this a bit.
+
 * MAXS does take a long time (~minutes) to react on a command
 
 In order to save energy, Android devices enter a sleep mode after some
