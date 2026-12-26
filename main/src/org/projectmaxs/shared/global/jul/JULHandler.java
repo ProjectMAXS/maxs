@@ -167,18 +167,38 @@ public class JULHandler extends Handler {
 		}
 	}
 
-	private static final UncaughtExceptionHandler UNCAUGHT_EXCEPTION_HANDLER = new UncaughtExceptionHandler() {
+	/**
+	 * Logs the uncaught exception and then delegates to the previous default handler, which is
+	 * usually the one from Android that terminates the process. It is important to not swallow the
+	 * exception, as this would leave a process with a dead thread, which appears to be running but
+	 * does not do anything. A terminated process on the other hand gets restarted by Android if it
+	 * hosts a sticky service.
+	 */
+	private static class LoggingUncaughtExceptionHandler implements UncaughtExceptionHandler {
+		private final UncaughtExceptionHandler previousHandler;
+
+		private LoggingUncaughtExceptionHandler(UncaughtExceptionHandler previousHandler) {
+			this.previousHandler = previousHandler;
+		}
+
 		@Override
 		public void uncaughtException(Thread thread, Throwable ex) {
-			LOGGER.log(Level.SEVERE, "Uncaught exception in " + thread, ex);
+			try {
+				LOGGER.log(Level.SEVERE, "Uncaught exception in " + thread, ex);
+			} finally {
+				if (previousHandler != null) {
+					previousHandler.uncaughtException(thread, ex);
+				}
+			}
 		}
-	};
+	}
 
-	public static void setAsDefaultUncaughtExceptionHandler() {
+	public static synchronized void setAsDefaultUncaughtExceptionHandler() {
 		UncaughtExceptionHandler currentUncaughtExceptionHandler = Thread
 				.getDefaultUncaughtExceptionHandler();
-		if (currentUncaughtExceptionHandler != UNCAUGHT_EXCEPTION_HANDLER) {
-			Thread.setDefaultUncaughtExceptionHandler(UNCAUGHT_EXCEPTION_HANDLER);
+		if (!(currentUncaughtExceptionHandler instanceof LoggingUncaughtExceptionHandler)) {
+			Thread.setDefaultUncaughtExceptionHandler(
+					new LoggingUncaughtExceptionHandler(currentUncaughtExceptionHandler));
 		}
 	}
 }
