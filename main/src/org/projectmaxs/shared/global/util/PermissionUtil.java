@@ -18,11 +18,9 @@
 package org.projectmaxs.shared.global.util;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -31,6 +29,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.DialogInterface.OnCancelListener;
 import android.content.DialogInterface.OnClickListener;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -50,6 +49,14 @@ public class PermissionUtil {
 
 	private static final Map<Integer, PendingRequestData> PENDING_REQUESTS = new ConcurrentHashMap<>();
 
+	private static final String EXTRA_REQUEST_CODE = PermissionUtil.class.getName()
+			+ ".REQUEST_CODE";
+
+	/**
+	 * Same value as android.Manifest.permission.POST_NOTIFICATIONS, which was added in API level 33.
+	 */
+	private static final String POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
+
 	private static class PendingRequestData {
 		PendingRequestData(String[] permissionsToRequest, Intent postServiceIntent) {
 			this.permissionsToRequest = permissionsToRequest;
@@ -63,6 +70,10 @@ public class PermissionUtil {
 	/**
 	 * Check if the requested permissions have been granted. Request them if not. This does nothing
 	 * if the Android version is lower than 6.0.
+	 * <p>
+	 * Android 10 and higher do not allow to show the request if the app is in the background. On
+	 * those versions the permissions are only requested if the given context is an Activity.
+	 * </p>
 	 *
 	 * @param context
 	 *            a Context.
@@ -76,44 +87,15 @@ public class PermissionUtil {
 			return true;
 		}
 
-		PackageManager packageManager = context.getPackageManager();
-
-		PackageInfo packageInfo;
-		try {
-			packageInfo = packageManager.getPackageInfo(context.getPackageName(),
-					PackageManager.GET_PERMISSIONS);
-		} catch (NameNotFoundException e) {
-			throw new AssertionError(e);
-		}
-
-		List<String> permissionsToRequest = new LinkedList<>();
-		for (int i = 0; i < packageInfo.requestedPermissions.length; i++) {
-			String permission = packageInfo.requestedPermissions[i];
-			int res = context.checkSelfPermission(permission);
-			switch (res) {
-			case PackageManager.PERMISSION_DENIED:
-				break;
-			case PackageManager.PERMISSION_GRANTED:
-			default:
-				continue;
-			}
-
-			PermissionInfo permissionInfo;
-			try {
-				permissionInfo = packageManager.getPermissionInfo(permission,
-						PackageManager.GET_META_DATA);
-			} catch (NameNotFoundException e) {
-				throw new AssertionError(e);
-			}
-			if (permissionInfo.protectionLevel != PermissionInfo.PROTECTION_DANGEROUS) {
-				continue;
-			}
-
-			permissionsToRequest.add(permission);
-		}
-
+		List<String> permissionsToRequest = getMissingPermissions(context);
 		if (permissionsToRequest.isEmpty()) {
 			return true;
+		}
+
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !(context instanceof Activity)) {
+			LOG.i("Can not request the following permissions from the background: "
+					+ SharedStringUtil.listCollection(permissionsToRequest) + '.');
+			return false;
 		}
 
 		LOG.i("Going to request the following permissions: "
@@ -125,9 +107,82 @@ public class PermissionUtil {
 		PENDING_REQUESTS.put(request, new PendingRequestData(permissionToRequestArray, postServiceIntent));
 
 		Intent intent = new Intent(context, RequestPermissionDialog.class);
-		intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		intent.putExtra(EXTRA_REQUEST_CODE, request);
+		if (!(context instanceof Activity)) {
+			intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		}
 		context.startActivity(intent);
 		return false;
+	}
+
+	/**
+	 * Get the permissions which this app requests, but which the user still has to grant.
+	 */
+	@TargetApi(23)
+	private static List<String> getMissingPermissions(Context context) {
+		PackageManager packageManager = context.getPackageManager();
+
+		PackageInfo packageInfo;
+		try {
+			packageInfo = packageManager.getPackageInfo(context.getPackageName(),
+					PackageManager.GET_PERMISSIONS);
+		} catch (NameNotFoundException e) {
+			throw new AssertionError(e);
+		}
+
+		List<String> missingPermissions = new LinkedList<>();
+		if (packageInfo.requestedPermissions == null) return missingPermissions;
+
+		for (String permission : packageInfo.requestedPermissions) {
+			if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+				continue;
+			}
+			if (!isPermissionRequired(packageManager, permission)) {
+				continue;
+			}
+
+			PermissionInfo permissionInfo;
+			try {
+				permissionInfo = packageManager.getPermissionInfo(permission, 0);
+			} catch (NameNotFoundException e) {
+				// Happens for MAXS permissions if MAXS main is not installed.
+				LOG.w("Unknown permission " + permission, e);
+				continue;
+			}
+			int protection = permissionInfo.protectionLevel & PermissionInfo.PROTECTION_MASK_BASE;
+			if (protection != PermissionInfo.PROTECTION_DANGEROUS) {
+				continue;
+			}
+
+			missingPermissions.add(permission);
+		}
+		return missingPermissions;
+	}
+
+	/**
+	 * Check if a MAXS component requires the given permission, which is one of its requested
+	 * permissions, on this device in order to work.
+	 *
+	 * @return <code>false</code> if it does not matter that the permission is not granted.
+	 */
+	public static boolean isPermissionRequired(PackageManager packageManager, String permission) {
+		if (POST_NOTIFICATIONS.equals(permission)) {
+			// Android 13 and higher implicitly add this permission to apps which target an older
+			// version. MAXS works without it, only its notifications are not shown. And such apps can
+			// not request this permission.
+			return false;
+		}
+		if (!permission.startsWith("android.permission.")) {
+			return true;
+		}
+		try {
+			packageManager.getPermissionInfo(permission, 0);
+		} catch (NameNotFoundException e) {
+			// This Android version does not know the permission. For example,
+			// FOREGROUND_SERVICE_SPECIAL_USE was added with Android 14.
+			return false;
+		}
+		return true;
 	}
 
 	/**
@@ -141,6 +196,15 @@ public class PermissionUtil {
 		public void onCreate(Bundle savedInstanceState) {
 			super.onCreate(savedInstanceState);
 
+			final int requestCode = getIntent().getIntExtra(EXTRA_REQUEST_CODE, -1);
+			final PendingRequestData pendingRequestData = PENDING_REQUESTS.get(requestCode);
+			if (pendingRequestData == null) {
+				// Our process was restarted in the meantime.
+				LOG.w("Could not find request for " + requestCode);
+				finish();
+				return;
+			}
+
 			AlertDialog.Builder dialogBuilder = new AlertDialog.Builder(this);
 
 			TextView textView = new TextView(this);
@@ -151,16 +215,18 @@ public class PermissionUtil {
 					new OnClickListener() {
 						@Override
 						public void onClick(DialogInterface dialog, int which) {
-							Iterator<Entry<Integer, PendingRequestData>> it = PENDING_REQUESTS
-									.entrySet()
-									.iterator();
-							while (it.hasNext()) {
-								Entry<Integer, PendingRequestData> entry = it.next();
-								requestPermissions(entry.getValue().permissionsToRequest,
-										entry.getKey());
-							}
+							requestPermissions(pendingRequestData.permissionsToRequest,
+									requestCode);
 						}
 					});
+
+			dialogBuilder.setOnCancelListener(new OnCancelListener() {
+				@Override
+				public void onCancel(DialogInterface dialog) {
+					PENDING_REQUESTS.remove(requestCode);
+					finish();
+				}
+			});
 
 			dialogBuilder.create().show();
 		}
@@ -172,11 +238,13 @@ public class PermissionUtil {
 			final PendingRequestData pendingRequestData = PENDING_REQUESTS.remove(requestCode);
 			if (pendingRequestData == null) {
 				LOG.w("Could not find request for " + requestCode);
+				finish();
 				return;
 			}
 
 			if (permissions.length == 0) {
 				LOG.d("User cancelled permission dialog");
+				finish();
 				return;
 			}
 

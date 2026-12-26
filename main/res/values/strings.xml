@@ -8,7 +8,13 @@
     <string name="pref_app_connect_on_main_screen">Connect if MAXS is opened</string>
     <string name="pref_app_connect_on_main_screen_help">Start the service and try to establish a connection if MAXS is opened. Mostly useful for developers.</string>
     <string name="pref_app_connect_on_boot_completed">Connect on completed boot</string>
-    <string name="pref_app_connect_on_boot_completed_help">Start the service and try to establish a connection if the device just booted.</string>
+    <string name="pref_app_connect_on_boot_completed_help">Start the service and try to establish a connection if the device just booted, even if MAXS was not running before. If MAXS was running, then it is always started again.</string>
+    <string name="transport_missing_permission">%1$s is installed, but it needs your permission to use MAXS. Proceed to open the transport and grant the permission. If you are not asked for it there, then select \"App info\" and \"Permissions\".</string>
+    <string name="app_info">App info</string>
+    <string name="doze_ask_for_whitelist">MAXS Main should be excluded from Android\'s battery optimization. Otherwise Android may prevent MAXS from processing commands and notifications while the device is not in use. Exclude MAXS Main from the battery optimization?</string>
+    <string name="doze_whitelist">Exclude</string>
+    <string name="doze_do_not_whitelist">Do not exclude</string>
+    <string name="doze_ask_again">Ask again</string>
     <string name="info">
     For more information visit:\n
     &#8226; <a href="http://projectmaxs.org">projectmaxs.org</a>\n

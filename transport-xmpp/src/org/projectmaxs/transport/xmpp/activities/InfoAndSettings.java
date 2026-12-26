@@ -22,12 +22,16 @@ import org.minidns.MiniDnsConfiguration;
 import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.jul.JULHandler;
 import org.projectmaxs.shared.global.util.ActivityUtil;
+import org.projectmaxs.shared.global.util.AndroidDozeUtil;
 import org.projectmaxs.shared.global.util.Log;
+import org.projectmaxs.shared.global.util.PermissionUtil;
 import org.projectmaxs.shared.global.util.SharedStringUtil;
 import org.projectmaxs.shared.global.util.SpannedUtil;
-import org.projectmaxs.shared.transport.AndroidDozeUtil;
+import org.projectmaxs.shared.transport.MAXSTransportReceiver;
+import org.projectmaxs.shared.transport.MAXSTransportService;
 import org.projectmaxs.transport.xmpp.R;
 import org.projectmaxs.transport.xmpp.Settings;
+import org.projectmaxs.transport.xmpp.TransportService;
 import org.projectmaxs.transport.xmpp.util.ConnectivityManagerUtil;
 import org.projectmaxs.transport.xmpp.xmppservice.StateChangeListener;
 import org.projectmaxs.transport.xmpp.xmppservice.XMPPBundleAndDefer;
@@ -196,6 +200,12 @@ MiniDnsConfiguration.getVersion() + "<br>" +
 		if (mSettings.getJid() != null) mJID.setText(mSettings.getJid());
 
 		mPingServerButtonHandler = new PingServerButtonHandler(this);
+
+		MAXSTransportService.createNotificationChannel(this);
+
+		// Registers the transport with MAXS main once the user granted the permissions.
+		PermissionUtil.checkAndRequestIfNecessary(this, MAXSTransportReceiver
+				.createRegisterIntent(TransportService.sTransportInformation));
 
 		AndroidDozeUtil.requestWhitelistIfNecessary(this, mSettings.getSharedPreferences(),
 				R.string.DozeAskForWhitelist, R.string.DozeDoNotWhitelist, R.string.AskAgain,

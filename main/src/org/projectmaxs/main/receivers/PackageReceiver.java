@@ -19,6 +19,7 @@ package org.projectmaxs.main.receivers;
 
 import org.projectmaxs.main.ModuleRegistry;
 import org.projectmaxs.main.Settings;
+import org.projectmaxs.main.TransportRegistry;
 import org.projectmaxs.main.util.Constants;
 import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.util.Log;
@@ -41,7 +42,7 @@ public class PackageReceiver extends BroadcastReceiver {
 				|| action.equals(android.content.Intent.ACTION_PACKAGE_REPLACED)) {
 			onInstalledOrReplaced(context, packageName);
 		} else if (action.equals(android.content.Intent.ACTION_PACKAGE_REMOVED)) {
-			onRemoved(context, packageName);
+			onRemoved(context, packageName, intent.getBooleanExtra(Intent.EXTRA_REPLACING, false));
 		}
 	}
 
@@ -57,10 +58,12 @@ public class PackageReceiver extends BroadcastReceiver {
 		resetPermCheckTimestamp(context);
 	}
 
-	private static void onRemoved(Context context, String packageName) {
+	private static void onRemoved(Context context, String packageName, boolean replacing) {
 		LOG.d("onRemoved: packageName=" + packageName);
 		ModuleRegistry.getInstance(context).unregisterModule(packageName);
-		resetPermCheckTimestamp(context);
+		if (!replacing) {
+			TransportRegistry.getInstance(context).unregisterTransport(packageName);
+		}
 		// A package has been removed, permission check results may be outdated
 		resetPermCheckTimestamp(context);
 	}

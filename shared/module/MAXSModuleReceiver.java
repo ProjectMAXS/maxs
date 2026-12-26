@@ -26,6 +26,7 @@ import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.jul.JULHandler;
 import org.projectmaxs.shared.global.util.Log;
 import org.projectmaxs.shared.global.util.PermissionUtil;
+import org.projectmaxs.shared.global.util.ServiceUtil;
 import org.projectmaxs.shared.mainmodule.MainModuleConstants;
 import org.projectmaxs.shared.mainmodule.ModuleInformation;
 
@@ -88,18 +89,17 @@ public abstract class MAXSModuleReceiver extends BroadcastReceiver {
 		}
 		replyIntent.setClassName(GlobalConstants.MAIN_PACKAGE, replyToClassName);
 
-		// The module was just installed and MAXS main send an ACTION_REGISTER intent. This is
-		// the ideal time to check if we are on Android 6.0 or higher and thus require to ask
-		// the user for certain permissions.
-		boolean permissionsOk = PermissionUtil.checkAndRequestIfNecessary(context, replyIntent);
-		if (!permissionsOk) {
-			mLog.i("Not replying with " + replyIntent.getAction() + " to " + action
-					+ " because my permissions are not OK.");
-			return;
+		if (GlobalConstants.ACTION_REGISTER.equals(action)) {
+			// The module was just installed and MAXS main send an ACTION_REGISTER intent. This is
+			// the ideal time to check if we are on Android 6.0 or higher and thus require to ask
+			// the user for certain permissions. Do not make the registration depend on the result,
+			// as it may not be possible to ask the user right now. MAXS main lists the missing
+			// permissions and InfoAndSettings requests them.
+			PermissionUtil.checkAndRequestIfNecessary(context, null);
 		}
 
 		mLog.d("onReceive: replying with action=" + replyIntent.getAction());
-		context.startService(replyIntent);
+		ServiceUtil.startMainService(context, replyIntent);
 	}
 
 	private final void init(Context context) {

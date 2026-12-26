@@ -9,10 +9,11 @@ import org.projectmaxs.main.R;
 import org.projectmaxs.main.Settings;
 import org.projectmaxs.main.TransportRegistry;
 import org.projectmaxs.main.TransportRegistry.ChangeListener;
+import org.projectmaxs.main.util.ComponentUtil;
 import org.projectmaxs.main.util.Constants;
 import org.projectmaxs.main.util.PermCheck.PermCheckAsyncTask;
-import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.util.ActivityUtil;
+import org.projectmaxs.shared.global.util.AndroidDozeUtil;
 import org.projectmaxs.shared.global.util.DialogUtil;
 import org.projectmaxs.shared.global.util.Log;
 import org.projectmaxs.shared.global.util.PackageManagerUtil;
@@ -26,6 +27,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.SpannableStringBuilder;
 import android.view.LayoutInflater;
@@ -96,6 +98,8 @@ public class MainActivity extends Activity {
 		mStartStopButton.setOnClickListener(new OnClickListener() {
 			@Override
 			public void onClick(View v) {
+				if (!MAXSService.isRunning() && askToGrantTransportPermission()) return;
+
 				if (!TransportRegistry.getInstance(MainActivity.this)
 						.isAtLeastOneTransportInstalled()) {
 					DialogUtil
@@ -165,6 +169,12 @@ public class MainActivity extends Activity {
 			mSettings.setPermCheckTimestamp(-1);
 			LOG.d("onCreate: SavedInstanceState null or did *not* contain INTEGRITY_STATUS_KEY. Information *not* restored");
 		}
+
+		if (savedInstanceState == null) {
+			AndroidDozeUtil.requestWhitelistIfNecessary(this, mSettings.getSharedPreferences(),
+					R.string.doze_ask_for_whitelist, R.string.doze_do_not_whitelist,
+					R.string.doze_ask_again, R.string.doze_whitelist);
+		}
 	}
 
 	@Override
@@ -177,6 +187,8 @@ public class MainActivity extends Activity {
 	@Override
 	public void onResume() {
 		super.onResume();
+
+		ComponentUtil.requestRegistrationOfUnregistered(this);
 
 		final long RECHECK_PERIOD = 1000 * 60 * 60; // 60 minutes
 		long millies = System.currentTimeMillis();
@@ -248,8 +260,7 @@ public class MainActivity extends Activity {
 			row.setTag(cl);
 			TransportRegistry.getInstance(mContext).addChangeListener(cl);
 
-			final Intent intent = new Intent();
-			intent.setClassName(transportPackage, transportPackage + ".activities.InfoAndSettings");
+			final Intent intent = ComponentUtil.createTransportSettingsIntent(transportPackage);
 			more.setOnClickListener(new OnClickListener() {
 				@Override
 				public void onClick(View v) {
@@ -302,8 +313,47 @@ public class MainActivity extends Activity {
 	}
 
 	public void discoverComponents(View view) {
-		Intent intent = new Intent(GlobalConstants.ACTION_REGISTER);
-		sendBroadcast(intent);
+		ComponentUtil.requestRegistration(this);
+		// On older versions the transport asks for the permission when it is requested to register.
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) askToGrantTransportPermission();
+	}
+
+	/**
+	 * A transport can not register until the user granted it the permission to use MAXS main. But
+	 * since Android 10 the transport can only ask for the permission if one of its activities is
+	 * visible.
+	 *
+	 * @return <code>true</code> if there is such a transport and the user was asked.
+	 */
+	private boolean askToGrantTransportPermission() {
+		// Older Android versions only grant permissions when a component is installed.
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false;
+
+		final String transportPackage = ComponentUtil.getTransportWithMissingPermission(this);
+		if (transportPackage == null) return false;
+
+		new AlertDialog.Builder(this)
+				.setMessage(getString(R.string.transport_missing_permission, transportPackage))
+				.setNegativeButton(R.string.close, null)
+				// Transports before 0.5.20 do not ask for the permission in their activity. And if the
+				// user denied the permission permanently, then it can only be granted there.
+				.setNeutralButton(R.string.app_info, new DialogInterface.OnClickListener() {
+					@Override
+					public void onClick(DialogInterface dialog, int which) {
+						Intent intent = new Intent(
+								android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+						intent.setData(Uri.fromParts("package", transportPackage, null));
+						startActivity(intent);
+					}
+				})
+				.setPositiveButton(R.string.proceed, new DialogInterface.OnClickListener() {
+					@Override
+					public void onClick(DialogInterface dialog, int which) {
+						startActivity(
+								ComponentUtil.createTransportSettingsIntent(transportPackage));
+					}
+				}).show();
+		return true;
 	}
 
 	public void showAbout(View view) {

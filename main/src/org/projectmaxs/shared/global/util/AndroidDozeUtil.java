@@ -15,12 +15,13 @@
     along with MAXS.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-package org.projectmaxs.shared.transport;
+package org.projectmaxs.shared.global.util;
 
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.DialogInterface.OnClickListener;
@@ -33,6 +34,8 @@ import android.provider.Settings;
 import android.widget.TextView;
 
 public class AndroidDozeUtil {
+
+	private static final Log LOG = Log.getLog();
 
 	private static final int DO_WHITELIST = 1;
 	private static final int DO_NOT_WHITELIST = DO_WHITELIST + 1;
@@ -76,11 +79,11 @@ public class AndroidDozeUtil {
 			final int whitelistDecission = sharedPreferences.getInt(WHITELIST_DECISSION_KEY,
 					ASK_AGAIN);
 			switch (whitelistDecission) {
-			case DO_WHITELIST:
-				requestWhitelist(context, myPackage);
-				break;
 			case DO_NOT_WHITELIST:
 				return;
+			case DO_WHITELIST:
+				// The user wanted to whitelist us, but we are not. Do not request it right away, as this
+				// would show the system dialog over and over again if the user declined it.
 			case ASK_AGAIN:
 				final TextView textView = new TextView(context);
 				textView.setText(resDozeAskForWhitelist);
@@ -127,7 +130,11 @@ public class AndroidDozeUtil {
 		Uri.Builder uriBuilder = new Uri.Builder();
 		uriBuilder.scheme("package").opaquePart(myPackage);
 		intent.setData(uriBuilder.build());
-		context.startActivity(intent);
+		try {
+			context.startActivity(intent);
+		} catch (ActivityNotFoundException e) {
+			LOG.w("Device does not support to request the exclusion from the battery optimization", e);
+		}
 	}
 
 	private static boolean isSupported() {

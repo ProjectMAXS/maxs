@@ -1,6 +1,7 @@
 package org.projectmaxs.module.filewrite.activities;
 
 import org.projectmaxs.module.filewrite.R;
+import org.projectmaxs.shared.global.util.PermissionUtil;
 import org.projectmaxs.shared.module.ModuleActivitiesUtil;
 
 import android.app.Activity;
@@ -14,6 +15,8 @@ public class InfoAndSettings extends Activity {
 	public void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
 		setContentView(R.layout.infoandsettings);
+
+		PermissionUtil.checkAndRequestIfNecessary(this, null);
 	}
 
 	public void openSettings(View view) {

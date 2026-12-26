@@ -27,7 +27,6 @@ import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.util.Log;
 import org.projectmaxs.shared.global.util.PermissionUtil;
 
-import android.Manifest;
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.AlertDialog;
@@ -54,7 +53,8 @@ public class PermCheck {
 	private static final Log LOG = Log.getLog();
 
 	@TargetApi(16)
-	private static List<PackageProblem> checkMaxsComponent(PackageInfo packageInfo) {
+	private static List<PackageProblem> checkMaxsComponent(PackageManager packageManager,
+			PackageInfo packageInfo) {
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN) {
 			return Collections.emptyList();
 		}
@@ -66,11 +66,8 @@ public class PermCheck {
 				continue;
 			}
 
-			if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M && packageInfo.requestedPermissions[i]
-					.equals(Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)) {
-				// The REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission was only added with Android M
-				// (Marshmallow, 6.0, API level 23), no need to report this as error if not on
-				// Android M or higher.
+			if (!PermissionUtil.isPermissionRequired(packageManager,
+					packageInfo.requestedPermissions[i])) {
 				continue;
 			}
 
@@ -107,7 +104,7 @@ public class PermCheck {
 			if (!packageInfo.packageName.startsWith(GlobalConstants.PACKAGE)) {
 				continue;
 			}
-			List<PackageProblem> problems = checkMaxsComponent(packageInfo);
+			List<PackageProblem> problems = checkMaxsComponent(packageManager, packageInfo);
 			res.addAll(problems);
 		}
 
@@ -143,7 +140,8 @@ public class PermCheck {
 				} catch (NameNotFoundException e) {
 					throw new AssertionError(e);
 				}
-				List<PackageProblem> mainProblems = checkMaxsComponent(mainPackageInfo);
+				List<PackageProblem> mainProblems = checkMaxsComponent(
+						context.getPackageManager(), mainPackageInfo);
 				if (!mainProblems.isEmpty()) {
 					// No need to perform a full check if the Main component already has issues with the
 					// permissions. Abort here and only report these, to emphasize the importance of
