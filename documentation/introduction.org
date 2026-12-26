@@ -43,10 +43,16 @@ the IPC interfaces of MAXS are secured by custom Android permissions.
 
 ** Resource-efficient
 
-MAXS does not use [[http://developer.android.com/reference/android/app/Service.html#startForeground(int,%20android.app.Notification)][foreground services]]. This allows Android to reclaim
-memory by killing MAXS services when needed. Usually these killed
-services are restared after a few seconds. MAXS saves it's full state
-to permantent storage, to easily recover from those interruptions.
+MAXS allows Android to reclaim memory by killing MAXS services when
+needed. Usually these killed services are restarted after a few
+seconds. MAXS saves its full state to permanent storage, to easily
+recover from those interruptions.
+
+Only the transport is a [[https://developer.android.com/develop/background-work/services/fgs][foreground service]] while MAXS is running, on
+Android 8 and higher. Otherwise modern Android versions would suspend it
+after some time, and hence close its connection. This is the reason why
+the transport shows a notification. Everything else only runs if there
+is something to do.
 
 In order to lower CPU and radio usage, MAXS follows these simple
 principles:

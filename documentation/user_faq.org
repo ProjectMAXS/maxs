@@ -11,6 +11,38 @@ Try to re-install the modules and transports. This seems to be caused
 by Android accepting permissions only if an App defining this
 permission is already installed.
 
+If this does not help, then a permission is probably missing: Press
+"Discover Components" in MAXS main. If the transport is not yet allowed
+to use MAXS main, then you will be asked to open the transport and to
+grant the permission.
+
+Modules appear even if they lack permissions, but the affected commands
+do not work. Press on "MAXS Permission Integrity" in MAXS main to see
+which permissions are missing. Selecting a module under "Modules" asks
+for its missing permissions.
+
+* The transport shows a permanent notification. Can I get rid of it?
+
+Android requires that notification, as otherwise it would suspend the
+transport and close its connection after some time. It shows the state
+of the connection and allows you to disconnect.
+
+You can hide it: Press long on the notification and turn it off. MAXS
+will continue to work.
+
+* MAXS stops working after some time
+
+Make sure that the battery optimization is disabled for MAXS main. MAXS
+main asks for this when it is opened. If you declined, then look for the
+battery settings in Android's App info of MAXS main.
+
+Some manufacturers terminate apps even if this is the case. See
+[[https://dontkillmyapp.com][dontkillmyapp.com]] for instructions for your device.
+
+If MAXS was running, then it starts again after the device was rebooted
+and after MAXS was updated. It does not start again if you used "Force
+stop" in Android's settings. In this case you need to open MAXS main.
+
 * MAXS does take a long time (~minutes) to react on a command
 
 In order to save energy, Android devices enter a sleep mode after some
