@@ -94,7 +94,6 @@ public class InfoAndSettings extends Activity {
 // @formatter:off
 "<h1>Open Source</h1>" +
 "&#8226; <a href=\"http://www.igniterealtime.org/projects/smack\">Smack</a><br>" +
-"&#8226; <a	href=\"https://github.com/ge0rg/MemorizingTrustManager\">MemorizingTrustManager</a><br>" +
 "&#8226; <a	href=\"https://github.com/rtreffer/minidns\">MiniDNS</a><br>" +
 "<h2>Smack (XMPP Client Library)</h2>" +
 SmackConfiguration.getVersion() + "<br>" +
@@ -103,19 +102,13 @@ SmackConfiguration.getVersion() + "<br>" +
 "Apache License, Version 2.0<br>" +
 "<br>" +
 smackNotice +
-"<h2>MemorizingTrustManager</h2>" +
-"<a href=\"https://github.com/ge0rg/MemorizingTrustManager\">https://github.com/ge0rg/MemorizingTrustManager</a><br>" +
-"<br>" +
-"Copyright © 2010-2104 Georg Lukas<br>" +
-"MIT License<br>" +
 "<h2>MiniDNS</h2>" +
 MiniDnsConfiguration.getVersion() + "<br>" +
 "<a href=\"https://github.com/minidns/minidns\">https://github.com/minidns/minidns<a/><br>" +
 "<br>" +
 "Apache License, Version 2.0<br>" +
 "<h1>License Links</h1>" +
-"&#8226; <a href=\"http://www.apache.org/licenses/LICENSE-2.0\">Apache License, Version 2.0</a><br>" +
-"&#8226; <a href=\"http://opensource.org/licenses/MIT\">MIT License</a>"
+"&#8226; <a href=\"http://www.apache.org/licenses/LICENSE-2.0\">Apache License, Version 2.0</a>"
 // @formatter:on
 		));
 		ActivityUtil.showSimpleTextView(this, sb, R.string.close);
@@ -144,7 +137,7 @@ MiniDnsConfiguration.getVersion() + "<br>" +
 				try {
 					final Localpart username = jid.getLocalpart();
 					final AbstractXMPPConnection connection = XMPPConnectionUtil.createConnection(
-							mSettings.getConnectionConfiguration(InfoAndSettings.this));
+							mSettings.getConnectionConfiguration());
 					showToast("Connecting to server", Toast.LENGTH_SHORT);
 					connection.connect();
 					AccountManager accountManager = AccountManager.getInstance(connection);

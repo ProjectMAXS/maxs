@@ -17,14 +17,9 @@
 
 package org.projectmaxs.transport.xmpp;
 
-import java.security.KeyManagementException;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
-
-import javax.net.ssl.SSLContext;
 
 import org.jivesoftware.smack.ConnectionConfiguration;
 import org.jivesoftware.smack.c2s.ModularXmppClientToServerConnectionConfiguration;
@@ -43,14 +38,12 @@ import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.jul.JULHandler;
 import org.projectmaxs.shared.global.util.Log.DebugLogSettings;
 import org.projectmaxs.shared.global.util.SharedStringUtil;
-import org.projectmaxs.transport.xmpp.util.HostnameVerifyingTrustManager;
 import org.projectmaxs.transport.xmpp.xmppservice.XMPPSocketFactory;
 
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener;
 import android.preference.PreferenceManager;
-import de.duenndns.ssl.MemorizingTrustManager;
 
 public class Settings implements OnSharedPreferenceChangeListener, DebugLogSettings {
 
@@ -357,15 +350,10 @@ public class Settings implements OnSharedPreferenceChangeListener, DebugLogSetti
 	/**
 	 * Retrieve a ConnectionConfiguration. Its type determines the type of the connection.
 	 * 
-	 * Note that because of MemorizingTrustManager, the given Context must be an instance of
-	 * Application, Service or Activity
-	 * 
-	 * @param context
 	 * @return The ConnectionConfiguration.
 	 * @throws XmppStringprepException
 	 */
-	public ConnectionConfiguration getConnectionConfiguration(Context context)
-			throws XmppStringprepException {
+	public ConnectionConfiguration getConnectionConfiguration() throws XmppStringprepException {
 		if (mConnectionConfiguration == null) {
 			DomainBareJid service;
 			final boolean modularConnection = isModularConnectionEnabled();
@@ -419,30 +407,7 @@ public class Settings implements OnSharedPreferenceChangeListener, DebugLogSetti
 				// Smack >= 4.1 verifies the hostname per default
 			}
 
-			HostnameVerifyingTrustManager hostnameVerifyingTrustManager = null;
-			if (modularConnection) {
-				hostnameVerifyingTrustManager = new HostnameVerifyingTrustManager();
-				// Do not use setSslContextFactory() here, because Smack initializes the created
-				// SSLContext again and thereby replaces its trust managers.
-				confBuilder.setCustomX509TrustManager(hostnameVerifyingTrustManager);
-			} else {
-				SSLContext sc;
-				try {
-					sc = SSLContext.getInstance("TLS");
-					sc.init(null, MemorizingTrustManager.getInstanceList(context), new SecureRandom());
-				} catch (NoSuchAlgorithmException e) {
-					throw new IllegalStateException(e);
-				} catch (KeyManagementException e) {
-					throw new IllegalStateException(e);
-				}
-				confBuilder.setSslContextFactory(() -> { return sc; });
-			}
-
-			ConnectionConfiguration connectionConfiguration = confBuilder.build();
-			if (hostnameVerifyingTrustManager != null) {
-				hostnameVerifyingTrustManager.setConnectionConfiguration(connectionConfiguration);
-			}
-			mConnectionConfiguration = connectionConfiguration;
+			mConnectionConfiguration = confBuilder.build();
 		}
 
 		return mConnectionConfiguration;

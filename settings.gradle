@@ -29,8 +29,4 @@ include 'main',
 	'module-smswrite',
 	'module-wifiaccess',
 	'module-wifichange',
-	'transport-xmpp',
-	'transport-xmpp:memorizingTrustManager'
-
-
-project(':transport-xmpp:memorizingTrustManager').projectDir = file('transport-xmpp/libraryProjects/memorizingTrustManager')
+	'transport-xmpp'

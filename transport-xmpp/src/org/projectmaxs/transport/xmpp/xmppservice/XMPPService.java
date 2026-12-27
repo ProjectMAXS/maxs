@@ -231,12 +231,7 @@ public class XMPPService {
 	/**
 	 * Get an XMPPService
 	 * 
-	 * Note that because of MemorizingTrustManager Context must be an instance of Application,
-	 * Service or Activity. Therefore if you have an Context which is not Service or Activity, use
-	 * getApplication().
-	 * 
 	 * @param context
-	 *            as an instance of Application, Service or Activity.
 	 * @return The XMPPService instance.
 	 */
 	public static synchronized XMPPService getInstance(Context context) {
@@ -861,10 +856,9 @@ public class XMPPService {
 		AbstractXMPPConnection connection;
 		boolean newConnection = false;
 
-		// We need to use an Application context instance here, because some Contexts may not work.
 		ConnectionConfiguration latestConnectionConfiguration;
 		try {
-			latestConnectionConfiguration = mSettings.getConnectionConfiguration(mContext);
+			latestConnectionConfiguration = mSettings.getConnectionConfiguration();
 		} catch (XmppStringprepException e) {
 			LOG.e("tryToConnect: getConnectionConfiguration failed. New State: Disconnected", e);
 			newState(State.Disconnected, e.getLocalizedMessage());
@@ -917,6 +911,10 @@ public class XMPPService {
 			connection.connect();
 		} catch (Exception e) {
 			XMPPBundleAndDefer.enableBundleAndDefer();
+			if (e instanceof SmackException.SmackCertificateException) {
+				// This has no message and no cause, hence use the exception with the actual reason.
+				e = ((SmackException.SmackCertificateException) e).getCertificateException();
+			}
 			LOG.e("tryToConnect: Exception from connect()", e);
 			if (e instanceof SmackException.EndpointConnectionException) {
 				SmackException.EndpointConnectionException ce = (SmackException.EndpointConnectionException) e;

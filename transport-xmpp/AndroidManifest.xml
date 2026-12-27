@@ -15,6 +15,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature
         android:name="android.hardware.touchscreen"
@@ -36,7 +37,6 @@
         <activity android:name=".activities.EnterMasterAddress" />
         <activity android:name=".activities.EnterXmppCredentials" />
         <activity android:name=".activities.AdvancedSettings" />
-        <activity android:name="de.duenndns.ssl.MemorizingActivity" />
         <activity android:name=".activities.ExcludedResources" android:exported="true" >
             <intent-filter>
                 <action android:name=".activities.ExcludedResources" />
