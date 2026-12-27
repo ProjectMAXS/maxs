@@ -22,6 +22,7 @@ import org.jivesoftware.smack.SmackException.NoResponseException;
 import org.jivesoftware.smack.SmackException.NotConnectedException;
 import org.jivesoftware.smack.XMPPConnection;
 import org.jivesoftware.smack.XMPPException.XMPPErrorException;
+import org.jivesoftware.smack.c2s.ModularXmppClientToServerConnection;
 import org.jivesoftware.smack.packet.StanzaError;
 import org.jivesoftware.smack.sm.packet.StreamManagement;
 import org.jivesoftware.smack.tcp.XMPPTCPConnection;
@@ -121,7 +122,11 @@ public class HandleTransportStatus extends StateChangeListener {
 			}
 		} else {
 			streamManagementStatus += "not supported by connnection";
+		}
 
+		String connectionType = "";
+		if (connection instanceof ModularXmppClientToServerConnection) {
+			connectionType = ", modular connection";
 		}
 
 		String authenticatedConnectionInitiallyEstablishedTimestampString = null;
@@ -141,7 +146,8 @@ public class HandleTransportStatus extends StateChangeListener {
 				.append(separator)
 				.append(privacyListStatus)
 				.append(separator)
-				.append(streamManagementStatus);
+				.append(streamManagementStatus)
+				.append(connectionType);
 		if (authenticatedConnectionInitiallyEstablishedTimestampString != null) {
 			sb.append(separator).append("since: ").append(authenticatedConnectionInitiallyEstablishedTimestampString);
 		}

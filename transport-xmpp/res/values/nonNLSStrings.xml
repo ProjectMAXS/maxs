@@ -18,5 +18,6 @@
     <string name="pref_app_debug_dns_key">DEBUG_DNS</string>
     <string name="pref_app_xmpp_intent_key">XMPP_INTENT</string>
     <string name="pref_app_xmpp_intent_shared_token_key">XMPP_INTENT_SHARED_TOKEN</string>
+    <string name="pref_dev_modular_connection_key">MODULAR_CONNECTION</string>
 
 </resources>

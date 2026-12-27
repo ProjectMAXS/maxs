@@ -27,6 +27,7 @@ import java.util.Set;
 import javax.net.ssl.SSLContext;
 
 import org.jivesoftware.smack.ConnectionConfiguration;
+import org.jivesoftware.smack.c2s.ModularXmppClientToServerConnectionConfiguration;
 import org.jivesoftware.smack.compression.XMPPInputOutputStream;
 import org.jivesoftware.smack.compression.XMPPInputOutputStream.FlushMethod;
 import org.jivesoftware.smack.tcp.XMPPTCPConnectionConfiguration;
@@ -42,6 +43,7 @@ import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.jul.JULHandler;
 import org.projectmaxs.shared.global.util.Log.DebugLogSettings;
 import org.projectmaxs.shared.global.util.SharedStringUtil;
+import org.projectmaxs.transport.xmpp.util.HostnameVerifyingTrustManager;
 import org.projectmaxs.transport.xmpp.xmppservice.XMPPSocketFactory;
 
 import android.content.Context;
@@ -83,6 +85,7 @@ public class Settings implements OnSharedPreferenceChangeListener, DebugLogSetti
 	// App settings
 	private final String DEBUG_LOG;
 	private final String XMPP_DEBUG;
+	private final String MODULAR_CONNECTION;
 	private final String DEBUG_NETWORK;
 	private final String DEBUG_DNS;
 	private final String LAST_ACTIVE_NETWORK;
@@ -101,7 +104,7 @@ public class Settings implements OnSharedPreferenceChangeListener, DebugLogSetti
 	}
 
 	private SharedPreferences mSharedPreferences;
-	private XMPPTCPConnectionConfiguration mConnectionConfiguration;
+	private ConnectionConfiguration mConnectionConfiguration;
 
 	private EntityBareJid mJidCache;
 	private Set<EntityBareJid> mMasterJidCache;
@@ -130,11 +133,13 @@ public class Settings implements OnSharedPreferenceChangeListener, DebugLogSetti
 		DEBUG_DNS = context.getString(R.string.pref_app_debug_dns_key);
 		LAST_ACTIVE_NETWORK = context.getString(R.string.pref_app_last_active_network_key);
 		XMPP_DEBUG = context.getString(R.string.pref_app_xmpp_debug_key);
+		MODULAR_CONNECTION = context.getString(R.string.pref_dev_modular_connection_key);
 
 		XMPP_CONNECTION_SETTINGS = new HashSet<String>(Arrays.asList(
 				new String[] { JID, PASSWORD, MANUAL_SERVICE_SETTINGS, MANUAL_SERVICE_SETTINGS_HOST,
 						MANUAL_SERVICE_SETTINGS_PORT, MANUAL_SERVICE_SETTINGS_SERVICE,
-						XMPP_STREAM_COMPRESSION, XMPP_STREAM_ENCYPTION, XMPP_DEBUG }));
+						XMPP_STREAM_COMPRESSION, XMPP_STREAM_ENCYPTION, XMPP_DEBUG,
+						MODULAR_CONNECTION }));
 
 		DEBUG_LOG = context.getString(R.string.pref_app_debug_log_key);
 
@@ -343,7 +348,14 @@ public class Settings implements OnSharedPreferenceChangeListener, DebugLogSetti
 	}
 
 	/**
-	 * Retrieve a ConnectionConfiguration.
+	 * Check if Smack's modular connection architecture should be used instead of XMPPTCPConnection.
+	 */
+	private boolean isModularConnectionEnabled() {
+		return mSharedPreferences.getBoolean(MODULAR_CONNECTION, false);
+	}
+
+	/**
+	 * Retrieve a ConnectionConfiguration. Its type determines the type of the connection.
 	 * 
 	 * Note that because of MemorizingTrustManager, the given Context must be an instance of
 	 * Application, Service or Activity
@@ -352,12 +364,17 @@ public class Settings implements OnSharedPreferenceChangeListener, DebugLogSetti
 	 * @return The ConnectionConfiguration.
 	 * @throws XmppStringprepException
 	 */
-	public XMPPTCPConnectionConfiguration getConnectionConfiguration(Context context)
+	public ConnectionConfiguration getConnectionConfiguration(Context context)
 			throws XmppStringprepException {
 		if (mConnectionConfiguration == null) {
 			DomainBareJid service;
-			XMPPTCPConnectionConfiguration.Builder confBuilder = XMPPTCPConnectionConfiguration
-					.builder();
+			final boolean modularConnection = isModularConnectionEnabled();
+			ConnectionConfiguration.Builder<?, ?> confBuilder;
+			if (modularConnection) {
+				confBuilder = ModularXmppClientToServerConnectionConfiguration.builder();
+			} else {
+				confBuilder = XMPPTCPConnectionConfiguration.builder();
+			}
 			if (getManualServiceSettings()) {
 				String host = getManualServiceSettingsHost();
 				int port = getManualServiceSettingsPort();
@@ -402,18 +419,30 @@ public class Settings implements OnSharedPreferenceChangeListener, DebugLogSetti
 				// Smack >= 4.1 verifies the hostname per default
 			}
 
-			SSLContext sc;
-			try {
-				sc = SSLContext.getInstance("TLS");
-				sc.init(null, MemorizingTrustManager.getInstanceList(context), new SecureRandom());
-			} catch (NoSuchAlgorithmException e) {
-				throw new IllegalStateException(e);
-			} catch (KeyManagementException e) {
-				throw new IllegalStateException(e);
+			HostnameVerifyingTrustManager hostnameVerifyingTrustManager = null;
+			if (modularConnection) {
+				hostnameVerifyingTrustManager = new HostnameVerifyingTrustManager();
+				// Do not use setSslContextFactory() here, because Smack initializes the created
+				// SSLContext again and thereby replaces its trust managers.
+				confBuilder.setCustomX509TrustManager(hostnameVerifyingTrustManager);
+			} else {
+				SSLContext sc;
+				try {
+					sc = SSLContext.getInstance("TLS");
+					sc.init(null, MemorizingTrustManager.getInstanceList(context), new SecureRandom());
+				} catch (NoSuchAlgorithmException e) {
+					throw new IllegalStateException(e);
+				} catch (KeyManagementException e) {
+					throw new IllegalStateException(e);
+				}
+				confBuilder.setSslContextFactory(() -> { return sc; });
 			}
-			confBuilder.setSslContextFactory(() -> { return sc; });
 
-			mConnectionConfiguration = confBuilder.build();
+			ConnectionConfiguration connectionConfiguration = confBuilder.build();
+			if (hostnameVerifyingTrustManager != null) {
+				hostnameVerifyingTrustManager.setConnectionConfiguration(connectionConfiguration);
+			}
+			mConnectionConfiguration = connectionConfiguration;
 		}
 
 		return mConnectionConfiguration;

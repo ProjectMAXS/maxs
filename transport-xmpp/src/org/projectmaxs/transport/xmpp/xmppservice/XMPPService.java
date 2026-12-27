@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
+import org.jivesoftware.smack.AbstractXMPPConnection;
+import org.jivesoftware.smack.ConnectionConfiguration;
 import org.jivesoftware.smack.SmackConfiguration;
 import org.jivesoftware.smack.SmackException;
 import org.jivesoftware.smack.SmackException.ConnectionException;
@@ -53,7 +55,6 @@ import org.jivesoftware.smack.sasl.SASLError;
 import org.jivesoftware.smack.sasl.SASLErrorException;
 import org.jivesoftware.smack.sasl.SASLMechanism;
 import org.jivesoftware.smack.tcp.XMPPTCPConnection;
-import org.jivesoftware.smack.tcp.XMPPTCPConnectionConfiguration;
 import org.jivesoftware.smack.util.Async;
 import org.jivesoftware.smack.util.Async.ThrowingRunnable;
 import org.jivesoftware.smack.util.DNSUtil;
@@ -89,6 +90,7 @@ import org.projectmaxs.transport.xmpp.smack.stanza.MAXSElement;
 import org.projectmaxs.transport.xmpp.util.ConnectivityManagerUtil;
 import org.projectmaxs.transport.xmpp.util.Constants;
 import org.projectmaxs.transport.xmpp.util.XHTMLIMUtil;
+import org.projectmaxs.transport.xmpp.util.XMPPConnectionUtil;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -198,8 +200,8 @@ public class XMPPService {
 	 */
 	private boolean mConnected = false;
 
-	private XMPPTCPConnectionConfiguration mConnectionConfiguration;
-	private XMPPTCPConnection mConnection;
+	private ConnectionConfiguration mConnectionConfiguration;
+	private AbstractXMPPConnection mConnection;
 
 	/**
 	 * Uses its own thread, because the reconnect must neither depend on the lifetime of the thread
@@ -856,11 +858,11 @@ public class XMPPService {
 		LOG.d("tryToConnect: Changing state to 'Connecting'");
 		newState(State.Connecting);
 
-		XMPPTCPConnection connection;
+		AbstractXMPPConnection connection;
 		boolean newConnection = false;
 
 		// We need to use an Application context instance here, because some Contexts may not work.
-		XMPPTCPConnectionConfiguration latestConnectionConfiguration;
+		ConnectionConfiguration latestConnectionConfiguration;
 		try {
 			latestConnectionConfiguration = mSettings.getConnectionConfiguration(mContext);
 		} catch (XmppStringprepException e) {
@@ -869,8 +871,8 @@ public class XMPPService {
 			return;
 		}
 		if (mConnection == null || mConnectionConfiguration != latestConnectionConfiguration
-				|| isRosterUnusable(mConnection)) {
-			connection = new XMPPTCPConnection(latestConnectionConfiguration);
+				|| !isReusable(mConnection)) {
+			connection = XMPPConnectionUtil.createConnection(latestConnectionConfiguration);
 
 			final Roster roster = Roster.getInstanceFor(connection);
 
@@ -896,13 +898,16 @@ public class XMPPService {
 			connection = mConnection;
 		}
 
-		// Stream Management (XEP-198)
-		connection.setUseStreamManagement(mSettings.isStreamManagementEnabled());
-		// Again a value that's hard to get right. Right now, we try it with 5 minutes, as Stream
-		// resumption is meant for situations where the network switches, not when the Android
-		// system kills and later restarts the service (in which case, SM resumption would be not
-		// possible anyways).
-		connection.setPreferredResumptionTime(5 * 60); // 5 minutes
+		// Stream Management (XEP-198), which the modular connection does not support
+		if (connection instanceof XMPPTCPConnection) {
+			XMPPTCPConnection tcpConnection = (XMPPTCPConnection) connection;
+			tcpConnection.setUseStreamManagement(mSettings.isStreamManagementEnabled());
+			// Again a value that's hard to get right. Right now, we try it with 5 minutes, as Stream
+			// resumption is meant for situations where the network switches, not when the Android
+			// system kills and later restarts the service (in which case, SM resumption would be not
+			// possible anyways).
+			tcpConnection.setPreferredResumptionTime(5 * 60); // 5 minutes
+		}
 
 		// Disable bundle and defer so that the connection and login sequence is fast. :)
 		XMPPBundleAndDefer.disableBundleAndDefer();
@@ -1016,13 +1021,18 @@ public class XMPPService {
 	}
 
 	/**
-	 * If a connection gets closed while its roster is loading, then the next login using this
-	 * connection blocks until the reply timeout, i.e. for 2 minutes, if Smack's roster knows any
-	 * presence. A resumed connection is not affected by this.
+	 * Check if the connection can be used to connect again.
 	 */
-	private static boolean isRosterUnusable(XMPPTCPConnection connection) {
-		return !Roster.getInstanceFor(connection).isLoaded()
-				&& !connection.isDisconnectedButSmResumptionPossible();
+	private static boolean isReusable(AbstractXMPPConnection connection) {
+		// The modular connection of Smack 4.5.0 keeps some state, e.g. of TLS and of its XML splitter,
+		// after it got disconnected. And as it can not be resumed, there is no reason to reuse it.
+		if (!(connection instanceof XMPPTCPConnection)) return false;
+
+		// If a connection gets closed while its roster is loading, then the next login using this
+		// connection blocks until the reply timeout, i.e. for 2 minutes, if Smack's roster knows any
+		// presence. A resumed connection is not affected by this.
+		return Roster.getInstanceFor(connection).isLoaded()
+				|| XMPPConnectionUtil.isDisconnectedButSmResumptionPossible(connection);
 	}
 
 	private boolean shouldUseXmppConnection() {
@@ -1033,7 +1043,7 @@ public class XMPPService {
 			return false;
 		}
 		// If it is not connected and not resumable, return false
-		if (!mConnection.isConnected() && !mConnection.isDisconnectedButSmResumptionPossible()) {
+		if (!mConnection.isConnected() && !XMPPConnectionUtil.isDisconnectedButSmResumptionPossible(mConnection)) {
 			return false;
 		}
 		return true;

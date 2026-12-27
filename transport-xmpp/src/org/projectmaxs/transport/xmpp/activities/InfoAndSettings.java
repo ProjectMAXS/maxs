@@ -10,7 +10,6 @@ import org.jivesoftware.smack.AbstractXMPPConnection;
 import org.jivesoftware.smack.SmackConfiguration;
 import org.jivesoftware.smack.SmackException;
 import org.jivesoftware.smack.XMPPConnection;
-import org.jivesoftware.smack.tcp.XMPPTCPConnection;
 import org.jivesoftware.smack.util.FileUtils;
 import org.jivesoftware.smackx.iqregister.AccountManager;
 import org.jivesoftware.smackx.ping.PingManager;
@@ -33,6 +32,7 @@ import org.projectmaxs.transport.xmpp.R;
 import org.projectmaxs.transport.xmpp.Settings;
 import org.projectmaxs.transport.xmpp.TransportService;
 import org.projectmaxs.transport.xmpp.util.ConnectivityManagerUtil;
+import org.projectmaxs.transport.xmpp.util.XMPPConnectionUtil;
 import org.projectmaxs.transport.xmpp.xmppservice.StateChangeListener;
 import org.projectmaxs.transport.xmpp.xmppservice.XMPPBundleAndDefer;
 import org.projectmaxs.transport.xmpp.xmppservice.XMPPService;
@@ -143,7 +143,7 @@ MiniDnsConfiguration.getVersion() + "<br>" +
 
 				try {
 					final Localpart username = jid.getLocalpart();
-					final AbstractXMPPConnection connection = new XMPPTCPConnection(
+					final AbstractXMPPConnection connection = XMPPConnectionUtil.createConnection(
 							mSettings.getConnectionConfiguration(InfoAndSettings.this));
 					showToast("Connecting to server", Toast.LENGTH_SHORT);
 					connection.connect();
