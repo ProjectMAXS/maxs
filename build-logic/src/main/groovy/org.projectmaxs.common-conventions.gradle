@@ -38,6 +38,9 @@ ext {
 android {
 	compileSdkVersion 35
 
+	// MAXS does not use Kotlin. Do not add its standard library to every APK.
+	enableKotlin = false
+
 	defaultConfig {
 		minSdkVersion 19
 		// MAXS' modular architecture consisting of communicating

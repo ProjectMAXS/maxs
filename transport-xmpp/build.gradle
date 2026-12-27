@@ -20,7 +20,7 @@ android {
 	buildTypes {
 		release {
 			minifyEnabled false
-			proguardFiles getDefaultProguardFile('proguard-android.txt'),
+			proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
 				'proguard-project.txt'
 			if (signingKeystoreAvailable) {
 				signingConfig signingConfigs.release
@@ -72,7 +72,7 @@ dependencies {
 	}
 }
 
-configurations {
-	all*.exclude group: 'xpp3', module: 'xpp3'
-	all*.exclude group: 'org.codelibs', module: 'xpp3'
+configurations.configureEach {
+	exclude group: 'xpp3', module: 'xpp3'
+	exclude group: 'org.codelibs', module: 'xpp3'
 }
