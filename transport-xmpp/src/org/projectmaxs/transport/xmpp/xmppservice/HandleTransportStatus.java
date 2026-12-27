@@ -38,6 +38,7 @@ import org.projectmaxs.transport.xmpp.util.Constants;
 import android.content.Context;
 import android.content.Intent;
 
+import java.time.ZonedDateTime;
 import java.util.Date;
 
 public class HandleTransportStatus extends StateChangeListener {
@@ -126,8 +127,8 @@ public class HandleTransportStatus extends StateChangeListener {
 		String authenticatedConnectionInitiallyEstablishedTimestampString = null;
 		if (connection instanceof AbstractXMPPConnection) {
 			AbstractXMPPConnection abstractXmppConnection = (AbstractXMPPConnection) connection;
-			long authenticatedConnectionInitiallyEstablishedTimestamp = abstractXmppConnection.getAuthenticatedConnectionInitiallyEstablishedTimestamp();
-			Date authenticatedConnectionInitiallyEstablishedTimestampDate = new Date(authenticatedConnectionInitiallyEstablishedTimestamp);
+			ZonedDateTime authenticatedConnectionInitiallyEstablishedTimestamp = abstractXmppConnection.getAuthenticatedConnectionInitiallyEstablishedTimestamp();
+			Date authenticatedConnectionInitiallyEstablishedTimestampDate = Date.from(authenticatedConnectionInitiallyEstablishedTimestamp.toInstant());
 			authenticatedConnectionInitiallyEstablishedTimestampString = DateTimeUtil.toFullDate(authenticatedConnectionInitiallyEstablishedTimestampDate);
 		}
 

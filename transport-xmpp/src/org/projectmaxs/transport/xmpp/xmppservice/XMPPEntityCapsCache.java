@@ -17,10 +17,13 @@
 
 package org.projectmaxs.transport.xmpp.xmppservice;
 
+import org.jivesoftware.smack.packet.XmlEnvironment;
 import org.jivesoftware.smack.util.PacketParserUtils;
+import org.jivesoftware.smack.xml.XmlPullParser;
 import org.jivesoftware.smackx.caps.EntityCapsManager;
 import org.jivesoftware.smackx.caps.cache.EntityCapsPersistentCache;
 import org.jivesoftware.smackx.disco.packet.DiscoverInfo;
+import org.jxmpp.JxmppContext;
 import org.projectmaxs.shared.global.GlobalConstants;
 import org.projectmaxs.shared.global.util.Log;
 import org.projectmaxs.transport.xmpp.database.XMPPEntityCapsTable;
@@ -88,7 +91,9 @@ public class XMPPEntityCapsCache implements EntityCapsPersistentCache {
 		if (infoString == null) return null;
 
 		try {
-			return (DiscoverInfo) PacketParserUtils.parseStanza(infoString);
+			XmlPullParser parser = PacketParserUtils.getParserFor(infoString);
+			return (DiscoverInfo) PacketParserUtils.parseStanza(parser, XmlEnvironment.EMPTY,
+					JxmppContext.getDefaultContext());
 		} catch (Exception e) {
 			LOG.e("Could not parse looked up DiscoverInfo from EntityCaps cache", e);
 			return null;

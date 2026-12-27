@@ -981,6 +981,11 @@ public class XMPPService {
 	 * may also lock the account or block the address after too many failed logins.
 	 */
 	private static boolean isPermanentLoginFailure(Exception e) {
+		// Smack wraps the exceptions which caused the connection to fail.
+		if (e instanceof SmackException.SmackWrappedException
+				&& e.getCause() instanceof XMPPException.StreamErrorException) {
+			e = (XMPPException.StreamErrorException) e.getCause();
+		}
 		if (e instanceof SASLErrorException) {
 			SASLError saslError = ((SASLErrorException) e).getSASLFailure().getSASLError();
 			return saslError != SASLError.temporary_auth_failure;

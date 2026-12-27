@@ -23,7 +23,10 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.jivesoftware.smack.packet.Stanza;
+import org.jivesoftware.smack.packet.XmlEnvironment;
 import org.jivesoftware.smack.util.PacketParserUtils;
+import org.jivesoftware.smack.xml.XmlPullParser;
+import org.jxmpp.JxmppContext;
 
 import android.content.ContentValues;
 import android.content.Context;
@@ -86,7 +89,9 @@ public class SendUnackedStanzasTable {
 			byte[] stanzaBytes = c.getBlob(c.getColumnIndexOrThrow(COLUMN_NAME_STANZA_XML));
 			Stanza stanza;
 			try {
-				stanza = PacketParserUtils.parseStanza(new String(stanzaBytes));
+				XmlPullParser parser = PacketParserUtils.getParserFor(new String(stanzaBytes));
+				stanza = PacketParserUtils.parseStanza(parser, XmlEnvironment.EMPTY,
+						JxmppContext.getDefaultContext());
 				entries.add(stanza);
 			} catch (Exception e) {
 				LOGGER.log(Level.WARNING, "could not parse stanza", e);

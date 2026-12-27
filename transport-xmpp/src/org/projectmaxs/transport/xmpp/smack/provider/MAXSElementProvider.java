@@ -21,6 +21,7 @@ import org.jivesoftware.smack.packet.XmlEnvironment;
 import org.jivesoftware.smack.provider.ExtensionElementProvider;
 import org.jivesoftware.smack.provider.ProviderManager;
 import org.jivesoftware.smack.xml.XmlPullParser;
+import org.jxmpp.JxmppContext;
 import org.projectmaxs.transport.xmpp.smack.stanza.MAXSElement;
 
 public class MAXSElementProvider extends ExtensionElementProvider<MAXSElement> {
@@ -30,7 +31,8 @@ public class MAXSElementProvider extends ExtensionElementProvider<MAXSElement> {
 	private MAXSElementProvider() {}
 
 	@Override
-	public MAXSElement parse(XmlPullParser parser, int initialDepth, XmlEnvironment xmlEnvironment) {
+	public MAXSElement parse(XmlPullParser parser, int initialDepth, XmlEnvironment xmlEnvironment,
+			JxmppContext jxmppContext) {
 		return MAXSElement.INSTANCE;
 	}
 
