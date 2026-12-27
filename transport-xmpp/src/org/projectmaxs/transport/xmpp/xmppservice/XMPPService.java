@@ -864,8 +864,7 @@ public class XMPPService {
 			newState(State.Disconnected, e.getLocalizedMessage());
 			return;
 		}
-		if (mConnection == null || mConnectionConfiguration != latestConnectionConfiguration
-				|| !isReusable(mConnection)) {
+		if (mConnection == null || mConnectionConfiguration != latestConnectionConfiguration) {
 			connection = XMPPConnectionUtil.createConnection(latestConnectionConfiguration);
 
 			final Roster roster = Roster.getInstanceFor(connection);
@@ -1016,21 +1015,6 @@ public class XMPPService {
 			}
 			newState(State.Disconnected);
 		}
-	}
-
-	/**
-	 * Check if the connection can be used to connect again.
-	 */
-	private static boolean isReusable(AbstractXMPPConnection connection) {
-		// The modular connection of Smack 4.5.0 keeps some state, e.g. of TLS and of its XML splitter,
-		// after it got disconnected. And as it can not be resumed, there is no reason to reuse it.
-		if (!(connection instanceof XMPPTCPConnection)) return false;
-
-		// If a connection gets closed while its roster is loading, then the next login using this
-		// connection blocks until the reply timeout, i.e. for 2 minutes, if Smack's roster knows any
-		// presence. A resumed connection is not affected by this.
-		return Roster.getInstanceFor(connection).isLoaded()
-				|| XMPPConnectionUtil.isDisconnectedButSmResumptionPossible(connection);
 	}
 
 	private boolean shouldUseXmppConnection() {
